@@ -183,6 +183,39 @@ def load_cod_shipments():
         conn.close()
 
 # Kiem tra chuong trinh
+
+def load_refunds():
+
+    conn = get_connection()
+
+    try:
+        query = """
+            SELECT
+                refund_id,
+                payment_id,
+                order_id,
+                merchant_id,
+                provider_refund_id,
+                requested_at,
+                completed_at,
+                status,
+                amount_vnd,
+                reason_code,
+                reason_text
+            FROM refunds
+        """
+
+        df = pd.read_sql_query(query, conn)
+
+        df["amount_vnd"] = pd.to_numeric(
+            df["amount_vnd"]
+        ).astype("Int64")
+
+        return df
+
+    finally:
+        conn.close()
+
 if __name__ == "__main__":
     orders = load_orders()
     merchants = load_merchants()
