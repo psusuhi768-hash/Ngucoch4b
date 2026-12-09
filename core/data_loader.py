@@ -28,13 +28,22 @@ def get_connection():
 
 
 # Ham doc du lieu don hang
+
 def load_orders():
     conn = get_connection()
 
     try:
         query = """
             SELECT order_id, merchant_id, channel_code,
-                   order_time, gmv_vnd, seller_basis_vnd,
+                   channel_order_ref, order_time,
+                   fulfillment_status, delivered_at,
+                   cancelled_at,
+                   gmv_vnd,
+                   discount_merchant_vnd,
+                   discount_platform_vnd,
+                   shipping_customer_vnd,
+                   shipping_merchant_vnd,
+                   seller_basis_vnd,
                    customer_payable_vnd
             FROM sales_orders
         """
@@ -43,6 +52,10 @@ def load_orders():
 
         money_columns = [
             "gmv_vnd",
+            "discount_merchant_vnd",
+            "discount_platform_vnd",
+            "shipping_customer_vnd",
+            "shipping_merchant_vnd",
             "seller_basis_vnd",
             "customer_payable_vnd"
         ]
@@ -54,6 +67,7 @@ def load_orders():
 
     finally:
         conn.close()
+
 
 
 # Ham doc du lieu merchant
@@ -72,6 +86,101 @@ def load_merchants():
     finally:
         conn.close()
 
+
+# Ham doc hop dong
+def load_contracts():
+    conn = get_connection()
+
+    try:
+        query = """
+            SELECT contract_id, merchant_id,
+                   rail_code, provider_code, method_code,
+                   effective_from, effective_to,
+                   percent_bps, fixed_fee_vnd,
+                   commission_bps, payment_fee_bps,
+                   withholding_bps, sla_business_days,
+                   cutoff_hour
+            FROM merchant_provider_contracts
+        """
+
+        df = pd.read_sql_query(query, conn)
+
+        numeric_columns = [
+            "percent_bps",
+            "fixed_fee_vnd",
+            "commission_bps",
+            "payment_fee_bps",
+            "withholding_bps",
+            "sla_business_days",
+            "cutoff_hour"
+        ]
+
+        for col in numeric_columns:
+            df[col] = pd.to_numeric(df[col]).astype("Int64")
+
+        return df
+
+    finally:
+        conn.close()
+
+# Ham doc giao dich thanh toan
+def load_payments():
+    conn = get_connection()
+
+    try:
+        query = """
+            SELECT payment_id, merchant_id, order_id,
+                   channel_code, provider_code, method_code,
+                   provider_txn_id, provider_order_ref,
+                   initiated_at, completed_at, status,
+                   amount_vnd, fee_vnd, net_vnd
+            FROM payments
+        """
+
+        df = pd.read_sql_query(query, conn)
+
+        numeric_columns = [
+            "amount_vnd",
+            "fee_vnd",
+            "net_vnd"
+        ]
+
+        for col in numeric_columns:
+            df[col] = pd.to_numeric(df[col]).astype("Int64")
+
+        return df
+
+    finally:
+        conn.close()
+
+# Ham doc du lieu giao hang COD
+def load_cod_shipments():
+    conn = get_connection()
+
+    try:
+        query = """
+            SELECT shipment_id, order_id, merchant_id,
+                   carrier, picked_at, delivered_at,
+                   cod_amount_vnd, carrier_fee_vnd,
+                   expected_remit_date, remittance_status,
+                   remitted_at
+            FROM cod_shipments
+        """
+
+        df = pd.read_sql_query(query, conn)
+
+        numeric_columns = [
+            "cod_amount_vnd",
+            "carrier_fee_vnd"
+        ]
+
+        for col in numeric_columns:
+            df[col] = pd.to_numeric(df[col]).astype("Int64")
+
+        return df
+
+    finally:
+        conn.close()
 
 # Kiem tra chuong trinh
 if __name__ == "__main__":
