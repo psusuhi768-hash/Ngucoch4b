@@ -285,6 +285,45 @@ def load_settlement_lines():
     finally:
         conn.close()
 
+def load_bank_statement():
+
+    conn = get_connection()
+
+    try:
+        query = """
+            SELECT
+                statement_line_id,
+                merchant_id,
+                bank_name,
+                account_no,
+                booking_date,
+                value_date,
+                amount_vnd,
+                balance_after_vnd,
+                counterparty,
+                description,
+                bank_ref,
+                end_to_end_id
+            FROM bank_statement
+        """
+
+        df = pd.read_sql_query(query, conn)
+
+        money_columns = [
+            "amount_vnd",
+            "balance_after_vnd"
+        ]
+
+        for col in money_columns:
+            df[col] = pd.to_numeric(
+                df[col]
+            ).astype("Int64")
+
+        return df
+
+    finally:
+        conn.close()
+
 if __name__ == "__main__":
     orders = load_orders()
     merchants = load_merchants()

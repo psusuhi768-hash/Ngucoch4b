@@ -411,3 +411,279 @@ def reconcile_settlement(
 
         "has_settlement": not related.empty
     }
+
+def match_bank_entries(settlement, bank_statement):
+
+    bank_ref = settlement["bank_reference"]
+
+    # Khong lien ket bang ma bi thieu
+    if pd.isna(bank_ref) or not str(bank_ref).strip():
+        return bank_statement.iloc[0:0].copy()
+
+    bank_ref = str(bank_ref).strip()
+
+    # Lien ket theo merchant va ma tham chieu
+    related = bank_statement[
+        (
+            bank_statement["merchant_id"]
+            == settlement["merchant_id"]
+        )
+        & (
+            bank_statement["end_to_end_id"]
+            .str.strip()
+            == bank_ref
+        )
+    ].copy()
+
+    # Kiem tra tai khoan nhan tien
+    account = settlement["bank_account_no"]
+
+    if pd.notna(account) and str(account).strip():
+
+        related = related[
+            related["account_no"].str.strip()
+            == str(account).strip()
+        ]
+
+    return related
+
+def reconcile_bank_batch(
+    settlement,
+    bank_statement
+):
+
+    # 1. Tim giao dich ngan hang
+    related = match_bank_entries(
+        settlement,
+        bank_statement
+    )
+
+    # 2. So tien theo settlement
+    expected = int(settlement["net_vnd"])
+
+    # 3. So tien tim thay trong sao ke
+    bank_amount = (
+        int(related["amount_vnd"].sum())
+        if not related.empty
+        else None
+    )
+
+    # 4. Tinh chenh lech
+    difference = (
+        bank_amount - expected
+        if bank_amount is not None
+        else None
+    )
+
+    # 5. Phan loai so bo
+    if related.empty:
+
+        bank_status = "BANK_ENTRY_NOT_FOUND"
+
+    elif difference == 0:
+
+        bank_status = "BANK_AMOUNT_MATCHED"
+
+    elif difference < 0:
+
+        bank_status = "BANK_AMOUNT_SHORT"
+
+    else:
+
+        bank_status = "BANK_AMOUNT_EXCESS"
+
+    # 6. Tra ve ket qua
+    return {
+        "settlement_id": settlement["settlement_id"],
+        "merchant_id": settlement["merchant_id"],
+        "bank_reference": settlement["bank_reference"],
+        "settlement_net_vnd": expected,
+        "bank_amount_vnd": bank_amount,
+        "bank_difference_vnd": difference,
+        "bank_entry_count": len(related),
+        "bank_statement_line_ids": (
+            related["statement_line_id"].tolist()
+        ),
+        "bank_status": bank_status
+    }
+
+def reconcile_all_bank_batches(
+    settlements,
+    bank_statement
+):
+
+    results = []
+
+    for _, settlement in settlements.iterrows():
+
+        result = reconcile_bank_batch(
+            settlement,
+            bank_statement
+        )
+
+        results.append(result)
+
+    return pd.DataFrame(results)
+
+def check_settlement_batch(
+    settlement,
+    settlement_lines
+):
+
+    related = settlement_lines[
+        (
+            settlement_lines["settlement_id"]
+            == settlement["settlement_id"]
+        )
+        & (
+            settlement_lines["merchant_id"]
+            == settlement["merchant_id"]
+        )
+        & (
+            settlement_lines["provider_code"]
+            == settlement["provider_code"]
+        )
+    ]
+
+    expected = int(settlement["net_vnd"])
+
+    lines_net = (
+        int(related["amount_vnd"].sum())
+        if not related.empty
+        else None
+    )
+
+    difference = (
+        lines_net - expected
+        if lines_net is not None
+        else None
+    )
+
+    return {
+        "settlement_id": settlement["settlement_id"],
+        "settlement_net_vnd": expected,
+        "lines_net_vnd": lines_net,
+        "difference_vnd": difference,
+        "line_count": len(related),
+        "is_matched": (
+            difference == 0
+            and not related.empty
+            and related["line_id"].is_unique
+            and related["amount_vnd"].notna().all()
+        )
+    }
+
+def reconcile_bank_order(
+    order,
+    payments,
+    settlements,
+    settlement_lines,
+    bank_statement
+):
+
+    # 1. Lay ket qua Settlement cua don hang
+    result = reconcile_settlement(
+        order,
+        payments,
+        settlements,
+        settlement_lines
+    )
+
+    # 2. Chua tim thay Settlement
+    if not result["has_settlement"]:
+
+        return {
+            **result,
+            "bank_confirmed_net_vnd": None,
+            "bank_order_status": "NO_SETTLEMENT",
+            "bank_statement_line_ids": [],
+            "batch_results": []
+        }
+
+    # 3. Kiem tra tung batch lien quan
+    batch_results = []
+    bank_line_ids = []
+    all_matched = True
+
+    for settlement_id in result["settlement_ids"]:
+
+        matched = settlements[
+            (
+                settlements["settlement_id"]
+                == settlement_id
+            )
+            & (
+                settlements["merchant_id"]
+                == order["merchant_id"]
+            )
+        ]
+
+        if len(matched) != 1:
+            all_matched = False
+            continue
+
+        settlement = matched.iloc[0]
+
+        # Kiem tra tong cac dong chi tiet
+        batch_check = check_settlement_batch(
+            settlement,
+            settlement_lines
+        )
+
+        # Kiem tra tien ngan hang
+        bank_check = reconcile_bank_batch(
+            settlement,
+            bank_statement
+        )
+
+        batch_results.append({
+            **bank_check,
+            "lines_net_vnd": batch_check[
+                "lines_net_vnd"
+            ],
+            "batch_lines_matched": batch_check[
+                "is_matched"
+            ]
+        })
+
+        bank_line_ids.extend(
+            bank_check["bank_statement_line_ids"]
+        )
+
+        if (
+            bank_check["bank_status"]
+            != "BANK_AMOUNT_MATCHED"
+            or not batch_check["is_matched"]
+        ):
+            all_matched = False
+
+    # 4. Kiem tra co du batch hay khong
+    if not batch_results:
+        all_matched = False
+
+    if len(bank_line_ids) != len(set(bank_line_ids)):
+        all_matched = False
+
+    # 5. Xac nhan so tien qua Settlement
+    confirmed_net = (
+        result["settlement_net_vnd"]
+        if all_matched
+        else None
+    )
+
+    # 6. Phan loai
+    bank_order_status = (
+        "BANK_CONFIRMED_VIA_BATCH"
+        if all_matched
+        else "REQUIRES_REVIEW"
+    )
+
+    return {
+        **result,
+        "bank_confirmed_net_vnd": confirmed_net,
+        "bank_order_status": bank_order_status,
+        "bank_statement_line_ids": list(
+            dict.fromkeys(bank_line_ids)
+        ),
+        "batch_results": batch_results
+    }
