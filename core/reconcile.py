@@ -762,3 +762,181 @@ def classify_bank_entries(
     ] = "CHARGEBACK"
 
     return bank
+
+def find_transfer_candidates(
+    payment,
+    classified_bank,
+    max_days=2
+):
+
+    # 1. Chi xu ly chuyen khoan
+    if payment["method_code"] != "TRANSFER":
+        return classified_bank.iloc[0:0].copy()
+
+    # 2. Loc cung merchant va so tien
+    candidates = classified_bank[
+        (
+            classified_bank["merchant_id"]
+            == payment["merchant_id"]
+        )
+        & (
+            classified_bank["bank_category"]
+            == "UNCLASSIFIED"
+        )
+        & (
+            classified_bank["amount_vnd"]
+            == int(payment["amount_vnd"])
+        )
+        & (
+            classified_bank["amount_vnd"] > 0
+        )
+    ].copy()
+
+    # 3. Lay ngay khoi tao giao dich
+    initiated_at = pd.to_datetime(
+        payment["initiated_at"],
+        errors="coerce",
+        utc=True
+    )
+
+    if pd.isna(initiated_at):
+        return candidates.iloc[0:0].copy()
+
+    initiated_date = (
+        initiated_at
+        .tz_convert("Asia/Ho_Chi_Minh")
+        .tz_localize(None)
+        .normalize()
+    )
+
+    # 4. Chuyen ngay ngan hang ve datetime
+    booking_dates = pd.to_datetime(
+        candidates["booking_date"],
+        errors="coerce"
+    ).dt.normalize()
+
+    # 5. Tinh khoang cach theo ngay
+    candidates["days_difference"] = (
+        booking_dates - initiated_date
+    ).dt.days
+
+    # 6. Loc trong khoang thoi gian
+    candidates = candidates[
+        candidates["days_difference"].between(
+            0, max_days
+        )
+    ]
+
+    return candidates
+
+def reconcile_direct_transfers(
+    payments,
+    classified_bank,
+    max_days=2
+):
+
+    # 1. Loc cac giao dich chuyen khoan pending
+    pending = payments[
+        (payments["method_code"] == "TRANSFER")
+        & (payments["status"] == "pending")
+    ].copy()
+
+    # 2. Luu danh sach ung vien
+    candidate_map = {}
+
+    # Dem so payment cung su dung mot bank entry
+    bank_usage = {}
+
+    for _, payment in pending.iterrows():
+
+        payment_id = payment["payment_id"]
+
+        candidates = find_transfer_candidates(
+            payment,
+            classified_bank,
+            max_days
+        )
+
+        candidate_map[payment_id] = candidates
+
+        for bank_id in (
+            candidates["statement_line_id"].unique()
+        ):
+
+            bank_usage[bank_id] = (
+                bank_usage.get(bank_id, 0) + 1
+            )
+
+    # 3. Phan loai tung payment
+    results = []
+
+    for _, payment in pending.iterrows():
+
+        payment_id = payment["payment_id"]
+
+        candidates = candidate_map[payment_id]
+
+        candidate_ids = (
+            candidates["statement_line_id"].tolist()
+        )
+
+        candidate_count = len(candidates)
+
+        suggested_bank_id = None
+        suggested_amount = None
+        days_difference = None
+
+        # Khong tim thay ung vien
+        if candidate_count == 0:
+
+            status = "NO_BANK_CANDIDATE"
+
+        # Co nhieu ung vien
+        elif candidate_count > 1:
+
+            status = "AMBIGUOUS_MATCH"
+
+        # Chi co mot ung vien
+        else:
+
+            candidate = candidates.iloc[0]
+
+            bank_id = candidate["statement_line_id"]
+
+            # Bank entry cung khop voi payment khac
+            if bank_usage[bank_id] > 1:
+
+                status = "AMBIGUOUS_MATCH"
+
+            else:
+
+                status = "UNIQUE_CANDIDATE"
+
+                suggested_bank_id = bank_id
+
+                suggested_amount = int(
+                    candidate["amount_vnd"]
+                )
+
+                days_difference = int(
+                    candidate["days_difference"]
+                )
+
+        # 4. Luu ket qua
+        results.append({
+            "payment_id": payment_id,
+            "order_id": payment["order_id"],
+            "merchant_id": payment["merchant_id"],
+            "expected_amount_vnd": int(
+                payment["amount_vnd"]
+            ),
+            "candidate_count": candidate_count,
+            "candidate_bank_ids": candidate_ids,
+            "suggested_bank_id": suggested_bank_id,
+            "suggested_amount_vnd": suggested_amount,
+            "days_difference": days_difference,
+            "transfer_status": status,
+            "requires_review": True
+        })
+
+    return pd.DataFrame(results)

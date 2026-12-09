@@ -1,4 +1,10 @@
+import pandas as pd
 
+from core.reconcile import (
+    classify_bank_entries,
+    find_transfer_candidates,
+    reconcile_direct_transfers
+)
 import pytest
 
 from core.data_loader import (
@@ -39,6 +45,10 @@ cod_shipments = load_cod_shipments()
 settlements = load_settlements()
 settlement_lines = load_settlement_lines()
 bank_statement = load_bank_statement()
+classified_bank = classify_bank_entries(
+    bank_statement,
+    settlements
+)
 def get_order(order_id):
 
     return orders[
@@ -420,3 +430,192 @@ def test_bank_ord_01255():
     assert result["bank_statement_line_ids"] == [
         "BNK-000530"
     ]
+
+# Kiem tra phan loai giao dich ngan hang
+def test_bank_classification():
+
+    counts = classified_bank[
+        "bank_category"
+    ].value_counts().to_dict()
+
+    assert counts == {
+        "SETTLEMENT_PAYOUT": 1695,
+        "BANK_INTEREST": 160,
+        "BANK_FEE": 120,
+        "CHARGEBACK": 15,
+        "OWNER_CAPITAL": 4,
+        "UNCLASSIFIED": 25
+    }
+
+
+# Kiem tra dong tien khong phai doanh thu
+def test_non_sales_amounts():
+
+    amounts = classified_bank.groupby(
+        "bank_category"
+    )["amount_vnd"].sum()
+
+    assert amounts["OWNER_CAPITAL"] == 320000000
+    assert amounts["BANK_INTEREST"] == 12750000
+    assert amounts["BANK_FEE"] == -2673000
+    assert amounts["CHARGEBACK"] == -4715000
+
+# Kiem tra ung vien cua mot payment
+def test_transfer_candidate():
+
+    payment = payments[
+        payments["payment_id"] == "PAY-000183"
+    ].iloc[0]
+
+    result = find_transfer_candidates(
+        payment,
+        classified_bank
+    )
+
+    assert len(result) == 1
+
+    assert result.iloc[0][
+        "statement_line_id"
+    ] == "BNK-001779"
+
+    assert result.iloc[0]["amount_vnd"] == 734000
+
+    assert result.iloc[0]["days_difference"] == 0
+
+
+# Kiem tra toan bo 25 giao dich
+def test_all_direct_transfers():
+
+    result = reconcile_direct_transfers(
+        payments,
+        classified_bank
+    )
+
+    assert len(result) == 25
+
+    assert (
+        result["transfer_status"]
+        == "UNIQUE_CANDIDATE"
+    ).all()
+
+    assert result[
+        "suggested_amount_vnd"
+    ].sum() == 9597000
+
+    assert result[
+        "suggested_bank_id"
+    ].is_unique
+
+    assert result["requires_review"].all()
+
+def test_transfer_missing_candidate():
+
+    payment = payments[
+        payments["payment_id"] == "PAY-000183"
+    ].copy()
+
+    modified_bank = classified_bank[
+        classified_bank["statement_line_id"]
+        != "BNK-001779"
+    ].copy()
+
+    result = reconcile_direct_transfers(
+        payment,
+        modified_bank
+    ).iloc[0]
+
+    assert result["candidate_count"] == 0
+
+    assert result["transfer_status"] == (
+        "NO_BANK_CANDIDATE"
+    )
+
+    assert pd.isna(
+        result["suggested_bank_id"]
+    )
+
+def test_transfer_multiple_candidates():
+
+    payment = payments[
+        payments["payment_id"] == "PAY-000183"
+    ].copy()
+
+    duplicate = classified_bank[
+        classified_bank["statement_line_id"]
+        == "BNK-001779"
+    ].copy()
+
+    duplicate["statement_line_id"] = "BNK-TEST-001"
+
+    modified_bank = pd.concat(
+        [classified_bank, duplicate],
+        ignore_index=True
+    )
+
+    result = reconcile_direct_transfers(
+        payment,
+        modified_bank
+    ).iloc[0]
+
+    assert result["candidate_count"] == 2
+
+    assert result["transfer_status"] == (
+        "AMBIGUOUS_MATCH"
+    )
+
+    assert pd.isna(
+        result["suggested_bank_id"]
+    )
+
+def test_transfer_shared_bank_candidate():
+
+    original = payments[
+        payments["payment_id"] == "PAY-000183"
+    ].copy()
+
+    duplicate = original.copy()
+
+    duplicate["payment_id"] = "PAY-TEST-001"
+    duplicate["order_id"] = "ORD-TEST-001"
+
+    modified_payments = pd.concat(
+        [original, duplicate],
+        ignore_index=True
+    )
+
+    result = reconcile_direct_transfers(
+        modified_payments,
+        classified_bank
+    )
+
+    assert len(result) == 2
+
+    assert (
+        result["transfer_status"]
+        == "AMBIGUOUS_MATCH"
+    ).all()
+
+    assert result[
+        "suggested_bank_id"
+    ].isna().all()
+
+def test_transfer_merchant_isolation():
+
+    payment = payments[
+        payments["payment_id"] == "PAY-000183"
+    ].iloc[0].copy()
+
+    bank = classified_bank[
+        classified_bank["statement_line_id"]
+        == "BNK-001779"
+    ].copy()
+
+    # Co tinh doi merchant
+    bank["merchant_id"] = "MCH-TEST"
+
+    result = find_transfer_candidates(
+        payment,
+        bank
+    )
+
+    assert result.empty
