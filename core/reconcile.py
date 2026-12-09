@@ -245,3 +245,169 @@ def reconcile_cod(
         "is_overdue": overdue,
         "cod_status": cod_status
     }
+
+def match_settlement_lines(
+    order,
+    payments,
+    settlement_lines
+):
+
+    # 1. Tim giao dich cua don hang
+    related_payments = match_payments(
+        order, payments
+    )
+
+    # 2. Lay ma giao dich cua cong thanh toan
+    txn_ids = (
+        related_payments["provider_txn_id"]
+        .dropna()
+        .astype(str)
+        .str.strip()
+        .tolist()
+    )
+
+    txn_ids = [
+        txn for txn in txn_ids
+        if txn != ""
+    ]
+
+    # 3. Chuan hoa ma tham chieu don hang
+    order_ref = str(
+        order["channel_order_ref"]
+    ).strip()
+
+    # 4. Loc settlement cua dung merchant
+    merchant_lines = settlement_lines[
+        settlement_lines["merchant_id"]
+        == order["merchant_id"]
+    ]
+
+    # 5. Lien ket theo ma giao dich
+    match_txn = (
+        merchant_lines["provider_txn_id"]
+        .str.strip()
+        .isin(txn_ids)
+    )
+
+    # 6. Lien ket theo ma don hang
+    match_ref = (
+        merchant_lines["channel_order_ref"]
+        .str.strip()
+        == order_ref
+    ) & (order_ref != "")
+
+    # 7. Tim tat ca dong lien quan
+    related_lines = merchant_lines[
+        match_txn | match_ref
+    ].copy()
+
+    return related_lines
+
+def reconcile_settlement(
+    order,
+    payments,
+    settlements,
+    settlement_lines
+):
+
+    # 1. Tim cac dong quyet toan cua don hang
+    related = match_settlement_lines(
+        order,
+        payments,
+        settlement_lines
+    )
+
+    # 2. Tong hop so tien theo line_type
+    amounts = (
+        related.groupby("line_type")["amount_vnd"]
+        .sum()
+        .to_dict()
+    )
+
+    # 3. Lay cac ma settlement lien quan
+    settlement_ids = (
+        related["settlement_id"]
+        .dropna()
+        .unique()
+        .tolist()
+    )
+
+    # 4. Tim cac dot quyet toan
+    batches = settlements[
+        (
+            settlements["merchant_id"]
+            == order["merchant_id"]
+        )
+        & (
+            settlements["settlement_id"]
+            .isin(settlement_ids)
+        )
+    ]
+
+    # 5. Tinh tong net cua rieng don hang
+    settlement_net = (
+        int(related["amount_vnd"].sum())
+        if not related.empty
+        else None
+    )
+
+    # 6. Tra ve ket qua
+    return {
+        "order_id": order["order_id"],
+        "merchant_id": order["merchant_id"],
+
+        "sale_vnd": int(
+            amounts.get("sale", 0)
+        ),
+
+        "platform_subsidy_vnd": int(
+            amounts.get("platform_subsidy", 0)
+        ),
+
+        "payment_fee_vnd": int(
+            -amounts.get("payment_fee", 0)
+        ),
+
+        "commission_vnd": int(
+            -amounts.get("commission", 0)
+        ),
+
+        "withholding_vnd": int(
+            -amounts.get("withholding", 0)
+        ),
+
+        "shipping_fee_vnd": int(
+            -amounts.get("shipping_fee", 0)
+        ),
+
+        "refund_vnd": int(
+            -amounts.get("refund", 0)
+        ),
+
+        "penalty_vnd": int(
+            -amounts.get("penalty", 0)
+        ),
+
+        "adjustment_vnd": int(
+            amounts.get("adjustment", 0)
+        ),
+
+        "settlement_net_vnd": settlement_net,
+
+        "settlement_line_count": len(related),
+        "settlement_ids": settlement_ids,
+        "settlement_count": len(batches),
+
+        "settlement_line_ids": (
+            related["line_id"].tolist()
+        ),
+
+        "bank_references": (
+            batches["bank_reference"]
+            .dropna()
+            .unique()
+            .tolist()
+        ),
+
+        "has_settlement": not related.empty
+    }

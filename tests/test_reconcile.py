@@ -17,13 +17,19 @@ from core.data_loader import (
 )
 
 from core.reconcile import reconcile_cod
+from core.data_loader import (
+    load_settlements,
+    load_settlement_lines
+)
 
+from core.reconcile import reconcile_settlement
 orders = load_orders()
 payments = load_payments()
 refunds = load_refunds()
 contracts = load_contracts()
 cod_shipments = load_cod_shipments()
-
+settlements = load_settlements()
+settlement_lines = load_settlement_lines()
 def get_order(order_id):
 
     return orders[
@@ -159,3 +165,72 @@ def test_non_cod_order():
     )
 
     assert result is None
+
+# TEST 9: COD da quyet toan
+def test_cod_settlement():
+
+    result = reconcile_settlement(
+        get_order("ORD-00011"),
+        payments,
+        settlements,
+        settlement_lines
+    )
+
+    assert result["sale_vnd"] == 141000
+    assert result["payment_fee_vnd"] == 13115
+    assert result["settlement_net_vnd"] == 127885
+    assert result["settlement_line_count"] == 2
+    assert result["settlement_count"] == 1
+    assert result["has_settlement"] is True
+
+
+# TEST 10: Thu tien trung
+def test_duplicate_capture_settlement():
+
+    result = reconcile_settlement(
+        get_order("ORD-00373"),
+        payments,
+        settlements,
+        settlement_lines
+    )
+
+    assert result["sale_vnd"] == 1862000
+    assert result["payment_fee_vnd"] == 16386
+    assert result["settlement_net_vnd"] == 1845614
+    assert result["settlement_line_count"] == 4
+    assert result["settlement_count"] == 1
+    assert result["settlement_ids"] == ["STL-00203"]
+
+
+# TEST 11: COD chua co quyet toan
+def test_missing_settlement():
+
+    result = reconcile_settlement(
+        get_order("ORD-00047"),
+        payments,
+        settlements,
+        settlement_lines
+    )
+
+    assert result["settlement_net_vnd"] is None
+    assert result["settlement_line_count"] == 0
+    assert result["settlement_count"] == 0
+    assert result["has_settlement"] is False
+
+
+# TEST 12: Hoan tien qua nhieu batch
+def test_refund_across_settlements():
+
+    result = reconcile_settlement(
+        get_order("ORD-00018"),
+        payments,
+        settlements,
+        settlement_lines
+    )
+
+    assert result["sale_vnd"] == 236000
+    assert result["refund_vnd"] == 236000
+    assert result["settlement_net_vnd"] == 0
+    assert result["settlement_line_count"] == 2
+    assert result["settlement_count"] == 2
+    assert result["has_settlement"] is True

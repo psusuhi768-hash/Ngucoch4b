@@ -216,6 +216,75 @@ def load_refunds():
     finally:
         conn.close()
 
+def load_settlements():
+
+    conn = get_connection()
+
+    try:
+        query = """
+            SELECT
+                settlement_id,
+                merchant_id,
+                provider_code,
+                settlement_date,
+                status,
+                gross_credit_vnd,
+                gross_debit_vnd,
+                net_vnd,
+                bank_reference,
+                bank_account_no,
+                paid_out_at
+            FROM settlements
+        """
+
+        df = pd.read_sql_query(query, conn)
+
+        money_columns = [
+            "gross_credit_vnd",
+            "gross_debit_vnd",
+            "net_vnd"
+        ]
+
+        for col in money_columns:
+            df[col] = pd.to_numeric(
+                df[col]
+            ).astype("Int64")
+
+        return df
+
+    finally:
+        conn.close()
+
+def load_settlement_lines():
+
+    conn = get_connection()
+
+    try:
+        query = """
+            SELECT
+                line_id,
+                settlement_id,
+                merchant_id,
+                provider_code,
+                channel_order_ref,
+                provider_txn_id,
+                line_type,
+                amount_vnd,
+                description
+            FROM settlement_lines
+        """
+
+        df = pd.read_sql_query(query, conn)
+
+        df["amount_vnd"] = pd.to_numeric(
+            df["amount_vnd"]
+        ).astype("Int64")
+
+        return df
+
+    finally:
+        conn.close()
+
 if __name__ == "__main__":
     orders = load_orders()
     merchants = load_merchants()
@@ -228,3 +297,4 @@ if __name__ == "__main__":
 
     print("\nData types:")
     print(orders.dtypes)
+
