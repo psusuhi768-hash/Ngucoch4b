@@ -391,3 +391,32 @@ def test_batch_lines_mismatch():
 
     assert result["difference_vnd"] == -10000
     assert not result["is_matched"]
+
+# Kiem tra tien thuc nhan cua demo case 4
+def test_bank_ord_01255():
+
+    result = reconcile_bank_order(
+        get_order("ORD-01255"),
+        payments,
+        settlements,
+        settlement_lines,
+        bank_statement
+    )
+
+    assert result["payment_fee_vnd"] == 11025
+
+    assert result["settlement_net_vnd"] == 723975
+
+    assert result["bank_confirmed_net_vnd"] == 723975
+
+    assert result["bank_order_status"] == (
+        "BANK_CONFIRMED_VIA_BATCH"
+    )
+
+    assert result["settlement_ids"] == [
+        "STL-00934"
+    ]
+
+    assert result["bank_statement_line_ids"] == [
+        "BNK-000530"
+    ]

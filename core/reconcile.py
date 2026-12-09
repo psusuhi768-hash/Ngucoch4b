@@ -687,3 +687,78 @@ def reconcile_bank_order(
         ),
         "batch_results": batch_results
     }
+
+def classify_bank_entries(
+    bank_statement,
+    settlements
+):
+
+    bank = bank_statement.copy()
+
+    # 1. Chuan hoa noi dung giao dich
+    description = (
+        bank["description"]
+        .fillna("")
+        .str.strip()
+        .str.upper()
+    )
+
+    # 2. Mac dinh chua xac dinh
+    bank["bank_category"] = "UNCLASSIFIED"
+
+    # 3. Lay cac ma payout theo merchant
+    settlement_keys = set()
+
+    for _, row in settlements.iterrows():
+
+        ref = row["bank_reference"]
+
+        if pd.notna(ref) and str(ref).strip():
+
+            settlement_keys.add((
+                row["merchant_id"],
+                str(ref).strip()
+            ))
+
+    # 4. Xac dinh giao dich payout
+    payout_mask = bank.apply(
+        lambda row: (
+            row["merchant_id"],
+            str(row["end_to_end_id"]).strip()
+        ) in settlement_keys,
+        axis=1
+    )
+
+    bank.loc[
+        payout_mask,
+        "bank_category"
+    ] = "SETTLEMENT_PAYOUT"
+
+    # 5. Phan loai cac dong ngoai payout
+    outside = ~payout_mask
+
+    bank.loc[
+        outside
+        & (description == "TRA LAI TIEN GUI"),
+        "bank_category"
+    ] = "BANK_INTEREST"
+
+    bank.loc[
+        outside
+        & (description == "PHI DICH VU TAI KHOAN"),
+        "bank_category"
+    ] = "BANK_FEE"
+
+    bank.loc[
+        outside
+        & (description == "BO SUNG VON LUU DONG"),
+        "bank_category"
+    ] = "OWNER_CAPITAL"
+
+    bank.loc[
+        outside
+        & description.str.startswith("CHARGEBACK"),
+        "bank_category"
+    ] = "CHARGEBACK"
+
+    return bank
