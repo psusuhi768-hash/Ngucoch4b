@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.streamlit/secrets.toml
+*.log
+# Raw dataset may contain buyer data; keep local unless sharing explicitly allowed.
+data/
+*.sqlite
+*.sqlite3
+*.db
