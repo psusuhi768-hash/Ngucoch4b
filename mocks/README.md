@@ -1,0 +1,2 @@
+# Mock fixtures (not verified results)
+These JSON files are UI/AI development examples only, carried over from the preliminary contract discussion. They are not golden answers, not a verified merchant summary, and not sufficient evidence to propose or approve actions. The order example uses a mandatory demo ID only to illustrate schema. Do not hard-code business logic around it. Replace mock mode with the real engine for submission. Add agreed fixtures for remaining endpoints and edge cases.

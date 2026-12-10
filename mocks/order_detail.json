@@ -1,0 +1,21 @@
+{
+  "order_id": "ORD-00047",
+  "merchant_id": "MCH-018",
+  "channel": "WEB",
+  "payment_method": "COD",
+  "provider": "JNT",
+  "customer_paid_vnd": 436000,
+  "contractual_fee_vnd": 17540,
+  "expected_net_vnd": 418460,
+  "actual_received_vnd": 0,
+  "difference_vnd": 418460,
+  "expected_payout_date": "2026-09-14",
+  "as_of_date": "2026-12-02",
+  "status": "OVERDUE",
+  "open_exposure_vnd": 418460,
+  "customer_money_due_vnd": 0,
+  "root_cause_code": null,
+  "priority": "HIGH",
+  "evidence": [],
+  "findings": []
+}

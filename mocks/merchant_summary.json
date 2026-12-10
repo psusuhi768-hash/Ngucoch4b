@@ -1,0 +1,16 @@
+{
+  "merchant_id": "MCH-018",
+  "as_of_date": "2026-12-02",
+  "total_orders": 65,
+  "matched_orders": 50,
+  "match_rate_pct": 76.92,
+  "expected_revenue_vnd": 45000000,
+  "actual_received_vnd": 42000000,
+  "total_deductions_vnd": 1500000,
+  "open_exposure_vnd": 1200000,
+  "in_transit_vnd": 1800000,
+  "exception_count": 10,
+  "effective_fee_pct": 2.5,
+  "avg_settlement_days": 2.4,
+  "non_sales_credits_vnd": 500000
+}
