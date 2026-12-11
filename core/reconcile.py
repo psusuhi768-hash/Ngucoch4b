@@ -940,3 +940,669 @@ def reconcile_direct_transfers(
         })
 
     return pd.DataFrame(results)
+# ========================================
+# CHARGEBACK RECONCILIATION
+# ========================================
+
+def reconcile_chargebacks(
+    bank_statement,
+    orders,
+    payments,
+    as_of="2026-12-02"
+):
+
+    cutoff_date = pd.Timestamp(as_of).date()
+
+    results = []
+
+    for _, bank in bank_statement.iterrows():
+
+        description = str(
+            bank.get("description", "")
+        ).strip()
+
+        amount = int(bank["amount_vnd"])
+
+        booking_date = pd.to_datetime(
+            bank["booking_date"],
+            errors="coerce"
+        )
+
+        if pd.isna(booking_date):
+            continue
+
+        if booking_date.date() > cutoff_date:
+            continue
+
+        if amount >= 0:
+            continue
+
+        parts = description.split()
+
+        if not parts or parts[0].upper() != "CHARGEBACK":
+            continue
+
+        order_ref = (
+            parts[1].strip()
+            if len(parts) >= 2
+            else ""
+        )
+
+        merchant_id = bank["merchant_id"]
+
+        provider = str(
+            bank.get("counterparty", "")
+        ).strip().upper()
+
+        result = {
+            "statement_line_id": bank["statement_line_id"],
+            "merchant_id": merchant_id,
+            "bank_ref": bank["bank_ref"],
+            "provider_code": provider,
+            "channel_order_ref": order_ref,
+            "booking_date": str(booking_date.date()),
+            "chargeback_amount_vnd": abs(amount),
+            "order_id": None,
+            "payment_id": None,
+            "capture_amount_vnd": None,
+            "match_status": "UNMATCHED",
+        }
+
+        if not order_ref:
+            results.append(result)
+            continue
+
+        matched_orders = orders[
+            (orders["merchant_id"] == merchant_id)
+            &
+            (
+                orders["channel_order_ref"]
+                .fillna("")
+                .astype(str)
+                .str.strip()
+                == order_ref
+            )
+        ]
+
+        if len(matched_orders) != 1:
+
+            if len(matched_orders) > 1:
+                result["match_status"] = "AMBIGUOUS_ORDER"
+
+            results.append(result)
+            continue
+
+        order = matched_orders.iloc[0]
+
+        matched_payments = payments[
+            (payments["merchant_id"] == merchant_id)
+            &
+            (
+                payments["provider_order_ref"]
+                .fillna("")
+                .astype(str)
+                .str.strip()
+                == order_ref
+            )
+            &
+            (
+                payments["provider_code"]
+                .fillna("")
+                .astype(str)
+                .str.upper()
+                == provider
+            )
+            &
+            (
+                payments["status"]
+                .astype(str)
+                .str.lower()
+                == "success"
+            )
+        ].copy()
+
+        payment_times = pd.to_datetime(
+            matched_payments["completed_at"].fillna(
+                matched_payments["initiated_at"]
+            ),
+            errors="coerce"
+        )
+
+        matched_payments = matched_payments[
+            payment_times.dt.date <= booking_date.date()
+        ]
+
+        result["order_id"] = order["order_id"]
+
+        if len(matched_payments) != 1:
+
+            result["match_status"] = (
+                "AMBIGUOUS_PAYMENT"
+                if len(matched_payments) > 1
+                else "PAYMENT_NOT_FOUND"
+            )
+
+            results.append(result)
+            continue
+
+        payment = matched_payments.iloc[0]
+
+        result["payment_id"] = payment["payment_id"]
+
+        result["capture_amount_vnd"] = int(
+            payment["amount_vnd"]
+        )
+
+        result["match_status"] = "MATCHED"
+
+        results.append(result)
+
+    columns = [
+        "statement_line_id",
+        "merchant_id",
+        "bank_ref",
+        "provider_code",
+        "channel_order_ref",
+        "booking_date",
+        "chargeback_amount_vnd",
+        "order_id",
+        "payment_id",
+        "capture_amount_vnd",
+        "match_status",
+    ]
+
+    return pd.DataFrame(results, columns=columns)
+    # ========================================
+# ACCOUNTING RECONCILIATION
+# ========================================
+
+def reconcile_accounting(
+    orders,
+    ar_subledger,
+    gl_journal,
+    settlement_lines,
+    settlements,
+    as_of="2026-12-02"
+):
+
+    cutoff = pd.Timestamp(as_of).date()
+
+    fee_mapping = {
+        "payment_fee": "fee_booked_vnd",
+        "commission": "commission_booked_vnd",
+        "withholding": "withholding_booked_vnd",
+        "shipping_fee": "shipping_expense_booked_vnd",
+    }
+
+    batches = settlements.copy()
+
+    paid_dates = pd.to_datetime(
+        batches["paid_out_at"],
+        errors="coerce",
+        utc=True
+    ).dt.tz_convert("Asia/Ho_Chi_Minh")
+
+    batches = batches[
+        (batches["status"] == "paid")
+        & (paid_dates.dt.date <= cutoff)
+    ]
+
+    valid_batches = batches[
+        ["settlement_id", "merchant_id", "provider_code"]
+    ].drop_duplicates()
+
+    lines = settlement_lines.merge(
+        valid_batches,
+        on=[
+            "settlement_id",
+            "merchant_id",
+            "provider_code"
+        ],
+        how="inner"
+    )
+
+    lines = lines.copy()
+
+    lines["clean_ref"] = (
+        lines["channel_order_ref"]
+        .fillna("")
+        .astype(str)
+        .str.strip()
+    )
+
+    lines = lines[lines["clean_ref"] != ""]
+
+    order_keys = orders[
+        ["order_id", "merchant_id", "channel_order_ref"]
+    ].copy()
+
+    order_keys["clean_ref"] = (
+        order_keys["channel_order_ref"]
+        .fillna("")
+        .astype(str)
+        .str.strip()
+    )
+
+    order_keys = order_keys[
+        order_keys["clean_ref"] != ""
+    ]
+
+    order_keys = order_keys[
+        ~order_keys.duplicated(
+            subset=["merchant_id", "clean_ref"],
+            keep=False
+        )
+    ]
+
+    lines = lines.merge(
+        order_keys[
+            ["order_id", "merchant_id", "clean_ref"]
+        ],
+        on=["merchant_id", "clean_ref"],
+        how="inner"
+    )
+
+    books = ar_subledger.copy()
+
+    book_dates = pd.to_datetime(
+        books["updated_at"],
+        errors="coerce",
+        utc=True
+    ).dt.tz_convert("Asia/Ho_Chi_Minh")
+
+    books = books[book_dates.dt.date <= cutoff]
+
+    books = books[
+        ~books.duplicated(
+            subset=["merchant_id", "order_id"],
+            keep=False
+        )
+    ]
+
+    journal = gl_journal.copy()
+
+    journal_dates = pd.to_datetime(
+        journal["posted_at"],
+        errors="coerce",
+        utc=True
+    ).dt.tz_convert("Asia/Ho_Chi_Minh")
+
+    journal = journal[
+        journal_dates.dt.date <= cutoff
+    ]
+
+    results = []
+
+    for (merchant_id, order_id), group in lines.groupby(
+        ["merchant_id", "order_id"]
+    ):
+
+        order_book = books[
+            (books["merchant_id"] == merchant_id)
+            & (books["order_id"] == order_id)
+        ]
+
+        order_journal = journal[
+            (journal["merchant_id"] == merchant_id)
+            & (journal["order_id"] == order_id)
+        ]
+
+        result = {
+            "merchant_id": merchant_id,
+            "order_id": order_id,
+            "journal_ids": sorted(
+                order_journal["journal_id"]
+                .dropna()
+                .unique()
+                .tolist()
+            ),
+            "settlement_line_ids": sorted(
+                group["line_id"]
+                .dropna()
+                .unique()
+                .tolist()
+            ),
+            "fee_differences": {},
+            "total_difference_vnd": None,
+            "has_accounting_difference": None,
+            "accounting_status": "INSUFFICIENT_DATA",
+        }
+
+        if len(order_book) != 1:
+            results.append(result)
+            continue
+
+        book = order_book.iloc[0]
+
+        total_difference = 0
+        has_difference = False
+        missing_book_value = False
+
+        for line_type, book_column in fee_mapping.items():
+
+            fee_lines = group[
+                group["line_type"] == line_type
+            ]
+
+            actual_values = pd.to_numeric(
+                fee_lines["amount_vnd"],
+                errors="coerce"
+            )
+
+            if actual_values.isna().any():
+                missing_book_value = True
+                break
+
+            actual = -int(actual_values.sum())
+
+            booked_value = pd.to_numeric(
+                book[book_column],
+                errors="coerce"
+            )
+
+            if pd.isna(booked_value):
+                missing_book_value = True
+                break
+
+            booked = int(booked_value)
+
+            difference = actual - booked
+
+            result["fee_differences"][line_type] = {
+                "actual_vnd": actual,
+                "booked_vnd": booked,
+                "difference_vnd": difference,
+                "settlement_line_ids": sorted(
+                    fee_lines["line_id"]
+                    .dropna()
+                    .unique()
+                    .tolist()
+                ),
+            }
+
+            total_difference += difference
+
+            if difference != 0:
+                has_difference = True
+
+        if missing_book_value:
+            results.append(result)
+            continue
+
+        result["total_difference_vnd"] = total_difference
+
+        result["has_accounting_difference"] = has_difference
+
+        result["accounting_status"] = (
+            "DISCREPANCY"
+            if has_difference
+            else "MATCHED"
+        )
+
+        results.append(result)
+
+    columns = [
+        "merchant_id",
+        "order_id",
+        "journal_ids",
+        "settlement_line_ids",
+        "fee_differences",
+        "total_difference_vnd",
+        "has_accounting_difference",
+        "accounting_status",
+    ]
+
+    return pd.DataFrame(
+        results,
+        columns=columns
+    )
+# ========================================
+# CASH DRAWER RECONCILIATION
+# ========================================
+
+def reconcile_cash_drawer(
+    orders,
+    payments,
+    cash_drawer,
+    as_of="2026-12-02"
+):
+
+    cutoff = pd.Timestamp(as_of).date()
+
+    cash = payments[
+        (payments["method_code"] == "CASH")
+        & (payments["status"] == "success")
+    ].copy()
+
+    # Convert payment time to Vietnam business date
+
+    cash["business_date"] = pd.to_datetime(
+        cash["completed_at"],
+        errors="coerce",
+        utc=True
+    ).dt.tz_convert(
+        "Asia/Ho_Chi_Minh"
+    ).dt.date
+
+    cash = cash[
+        cash["business_date"] <= cutoff
+    ]
+
+    cash["amount_vnd"] = pd.to_numeric(
+        cash["amount_vnd"],
+        errors="coerce"
+    )
+
+    drawers = cash_drawer.copy()
+
+    drawers["business_date"] = pd.to_datetime(
+        drawers["business_date"],
+        errors="coerce"
+    ).dt.date
+
+    drawers = drawers[
+        drawers["business_date"] <= cutoff
+    ]
+
+    results = []
+
+    for (merchant_id, business_date), group in cash.groupby(
+        ["merchant_id", "business_date"]
+    ):
+
+        drawer = drawers[
+            (drawers["merchant_id"] == merchant_id)
+            & (drawers["business_date"] == business_date)
+        ]
+
+        result = {
+            "merchant_id": merchant_id,
+            "business_date": str(business_date),
+            "expected_cash_vnd": None,
+            "drawer_expected_cash_vnd": None,
+            "counted_cash_vnd": None,
+            "variance_vnd": None,
+            "shortage_vnd": None,
+            "allocated_order_id": None,
+            "payment_ids": sorted(
+                group["payment_id"]
+                .dropna()
+                .unique()
+                .tolist()
+            ),
+            "cash_status": "INSUFFICIENT_DATA",
+            "claim_allowed": False,
+        }
+
+        # Reject invalid or duplicate payment records
+
+        if (
+            group["amount_vnd"].isna().any()
+            or (group["amount_vnd"] < 0).any()
+            or group["payment_id"].duplicated().any()
+        ):
+
+            results.append(result)
+            continue
+
+        expected = int(
+            group["amount_vnd"].sum()
+        )
+
+        result["expected_cash_vnd"] = expected
+
+        # A merchant/date must have one drawer record
+
+        if len(drawer) != 1:
+
+            results.append(result)
+            continue
+
+        drawer_row = drawer.iloc[0]
+
+        drawer_expected = pd.to_numeric(
+            drawer_row["expected_cash_vnd"],
+            errors="coerce"
+        )
+
+        counted = pd.to_numeric(
+            drawer_row["counted_cash_vnd"],
+            errors="coerce"
+        )
+
+        recorded_variance = pd.to_numeric(
+            drawer_row["variance_vnd"],
+            errors="coerce"
+        )
+
+        if (
+            pd.isna(drawer_expected)
+            or pd.isna(counted)
+            or pd.isna(recorded_variance)
+            or counted < 0
+        ):
+
+            results.append(result)
+            continue
+
+        drawer_expected = int(drawer_expected)
+        counted = int(counted)
+
+        result["drawer_expected_cash_vnd"] = (
+            drawer_expected
+        )
+
+        result["counted_cash_vnd"] = counted
+
+        # Check consistency against payment records
+
+        if expected != drawer_expected:
+
+            result["cash_status"] = (
+                "CASH_EXPECTATION_CONFLICT"
+            )
+
+            results.append(result)
+            continue
+
+        variance = counted - expected
+
+        result["variance_vnd"] = variance
+
+        if variance != int(recorded_variance):
+
+            result["cash_status"] = (
+                "CASH_VARIANCE_CONFLICT"
+            )
+
+            results.append(result)
+            continue
+
+        if variance == 0:
+
+            result["shortage_vnd"] = 0
+            result["cash_status"] = "MATCHED"
+
+            results.append(result)
+            continue
+
+        if variance > 0:
+
+            result["shortage_vnd"] = 0
+            result["cash_status"] = "CASH_DRAWER_OVER"
+
+            results.append(result)
+            continue
+
+        # Negative variance means cash shortage
+
+        shortage = abs(variance)
+
+        result["shortage_vnd"] = shortage
+
+        candidates = orders[
+            (orders["merchant_id"] == merchant_id)
+            & (
+                orders["order_id"].isin(
+                    group["order_id"]
+                )
+            )
+        ].copy()
+
+        candidates["customer_payable_vnd"] = (
+            pd.to_numeric(
+                candidates["customer_payable_vnd"],
+                errors="coerce"
+            )
+        )
+
+        if (
+            candidates.empty
+            or candidates["customer_payable_vnd"].isna().any()
+            or candidates["order_id"].duplicated().any()
+            or set(candidates["order_id"])
+            != set(group["order_id"])
+        ):
+
+            results.append(result)
+            continue
+
+        # Largest payable first.
+        # If tied, largest order_id first.
+
+        candidates = candidates.sort_values(
+            by=[
+                "customer_payable_vnd",
+                "order_id"
+            ],
+            ascending=[False, False]
+        )
+
+        allocated_order = candidates.iloc[0]
+
+        result["allocated_order_id"] = (
+            allocated_order["order_id"]
+        )
+
+        result["cash_status"] = "CASH_DRAWER_SHORT"
+
+        results.append(result)
+
+    columns = [
+        "merchant_id",
+        "business_date",
+        "expected_cash_vnd",
+        "drawer_expected_cash_vnd",
+        "counted_cash_vnd",
+        "variance_vnd",
+        "shortage_vnd",
+        "allocated_order_id",
+        "payment_ids",
+        "cash_status",
+        "claim_allowed",
+    ]
+
+    return pd.DataFrame(
+        results,
+        columns=columns
+    )

@@ -619,3 +619,769 @@ def test_transfer_merchant_isolation():
     )
 
     assert result.empty
+# ========================================
+# CHARGEBACK RECONCILIATION TESTS
+# ========================================
+
+import sqlite3
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from core.reconcile import reconcile_chargebacks
+
+
+@pytest.fixture
+def chargeback_data():
+
+    path = (
+        Path(__file__).resolve().parent.parent
+        / "data"
+        / "ai-merchant-revenue-assurance"
+        / "data"
+        / "revenue_assurance.sqlite"
+    )
+
+    conn = sqlite3.connect(
+        path.as_uri() + "?mode=ro",
+        uri=True
+    )
+
+    try:
+
+        bank = pd.read_sql_query(
+            "SELECT * FROM bank_statement",
+            conn
+        )
+
+        orders = pd.read_sql_query(
+            "SELECT * FROM sales_orders",
+            conn
+        )
+
+        payments = pd.read_sql_query(
+            "SELECT * FROM payments",
+            conn
+        )
+
+        return bank, orders, payments
+
+    finally:
+        conn.close()
+
+
+def test_chargeback_count(chargeback_data):
+
+    result = reconcile_chargebacks(*chargeback_data)
+
+    assert len(result) == 15
+
+
+def test_chargeback_total_amount(chargeback_data):
+
+    result = reconcile_chargebacks(*chargeback_data)
+
+    assert result["chargeback_amount_vnd"].sum() == 4715000
+
+
+def test_chargeback_all_orders_matched(chargeback_data):
+
+    result = reconcile_chargebacks(*chargeback_data)
+
+    assert (result["match_status"] == "MATCHED").all()
+
+
+def test_chargeback_specific_order(chargeback_data):
+
+    result = reconcile_chargebacks(*chargeback_data)
+
+    row = result[
+        result["statement_line_id"] == "BNK-000047"
+    ].iloc[0]
+
+    assert row["order_id"] == "ORD-01219"
+    assert row["payment_id"] == "PAY-001219"
+    assert row["chargeback_amount_vnd"] == 339000
+    assert row["capture_amount_vnd"] == 239000
+
+
+def test_chargeback_unique_bank_records(chargeback_data):
+
+    result = reconcile_chargebacks(*chargeback_data)
+
+    assert result["statement_line_id"].is_unique
+
+
+def test_chargeback_cross_merchant_blocked(chargeback_data):
+
+    bank, orders, payments = chargeback_data
+
+    bank = bank[
+        bank["statement_line_id"] == "BNK-000047"
+    ].copy()
+
+    bank["merchant_id"] = "MCH-011"
+
+    result = reconcile_chargebacks(
+        bank, orders, payments
+    )
+
+    assert len(result) == 1
+    assert result.iloc[0]["match_status"] == "UNMATCHED"
+    assert pd.isna(result.iloc[0]["order_id"])
+
+
+def test_chargeback_future_transaction_excluded(
+    chargeback_data
+):
+
+    bank, orders, payments = chargeback_data
+
+    bank = bank[
+        bank["statement_line_id"] == "BNK-000047"
+    ].copy()
+
+    bank["booking_date"] = "2026-12-03"
+
+    result = reconcile_chargebacks(
+        bank, orders, payments
+    )
+
+    assert result.empty
+
+
+def test_chargeback_missing_reference(chargeback_data):
+
+    bank, orders, payments = chargeback_data
+
+    bank = bank[
+        bank["statement_line_id"] == "BNK-000047"
+    ].copy()
+
+    bank["description"] = "CHARGEBACK"
+
+    result = reconcile_chargebacks(
+        bank, orders, payments
+    )
+
+    assert len(result) == 1
+    assert result.iloc[0]["match_status"] == "UNMATCHED"
+
+
+def test_chargeback_ambiguous_order(chargeback_data):
+
+    bank, orders, payments = chargeback_data
+
+    bank = bank[
+        bank["statement_line_id"] == "BNK-000047"
+    ].copy()
+
+    duplicate = orders[
+        orders["order_id"] == "ORD-01219"
+    ].copy()
+
+    duplicate["order_id"] = "ORD-DUPLICATE"
+
+    orders = pd.concat(
+        [orders, duplicate],
+        ignore_index=True
+    )
+
+    result = reconcile_chargebacks(
+        bank, orders, payments
+    )
+
+    assert result.iloc[0]["match_status"] == "AMBIGUOUS_ORDER"
+
+
+def test_chargeback_positive_amount_excluded(
+    chargeback_data
+):
+
+    bank, orders, payments = chargeback_data
+
+    bank = bank[
+        bank["statement_line_id"] == "BNK-000047"
+    ].copy()
+
+    bank["amount_vnd"] = 339000
+
+    result = reconcile_chargebacks(
+        bank, orders, payments
+    )
+
+    assert result.empty
+    # ========================================
+# ACCOUNTING RECONCILIATION TESTS
+# ========================================
+
+from core.reconcile import reconcile_accounting
+
+
+@pytest.fixture(scope="module")
+def accounting_data():
+
+    path = (
+        Path(__file__).resolve().parent.parent
+        / "data"
+        / "ai-merchant-revenue-assurance"
+        / "data"
+        / "revenue_assurance.sqlite"
+    )
+
+    conn = sqlite3.connect(
+        path.as_uri() + "?mode=ro",
+        uri=True
+    )
+
+    try:
+
+        tables = [
+            "sales_orders",
+            "ar_subledger",
+            "gl_journal",
+            "settlement_lines",
+            "settlements",
+        ]
+
+        return tuple(
+            pd.read_sql_query(
+                f"SELECT * FROM {table}",
+                conn
+            )
+            for table in tables
+        )
+
+    finally:
+        conn.close()
+
+
+@pytest.fixture(scope="module")
+def accounting_results(accounting_data):
+
+    return reconcile_accounting(*accounting_data)
+
+
+def test_accounting_demo_fee_difference(
+    accounting_results
+):
+
+    row = accounting_results[
+        accounting_results["order_id"] == "ORD-01255"
+    ].iloc[0]
+
+    fee = row["fee_differences"]["payment_fee"]
+
+    assert row["merchant_id"] == "MCH-011"
+
+    assert fee["actual_vnd"] == 11025
+
+    assert fee["booked_vnd"] == 8085
+
+    assert fee["difference_vnd"] == 2940
+
+    assert row["total_difference_vnd"] == 2940
+
+    assert bool(row["has_accounting_difference"])
+
+    assert row["accounting_status"] == "DISCREPANCY"
+
+
+def test_accounting_demo_journal_evidence(
+    accounting_results
+):
+
+    row = accounting_results[
+        accounting_results["order_id"] == "ORD-01255"
+    ].iloc[0]
+
+    assert "JNL-01255" in row["journal_ids"]
+
+    assert len(row["settlement_line_ids"]) > 0
+
+
+def test_accounting_unique_order_results(
+    accounting_results
+):
+
+    assert not accounting_results.duplicated(
+        subset=["merchant_id", "order_id"]
+    ).any()
+
+
+def test_accounting_matched_orders_exist(
+    accounting_results
+):
+
+    matched = accounting_results[
+        accounting_results["accounting_status"]
+        == "MATCHED"
+    ]
+
+    assert not matched.empty
+
+    assert (
+        matched["total_difference_vnd"] == 0
+    ).all()
+
+
+def test_accounting_missing_books(
+    accounting_data
+):
+
+    orders, books, journal, lines, settlements = (
+        accounting_data
+    )
+
+    books = books[
+        books["order_id"] != "ORD-01255"
+    ]
+
+    result = reconcile_accounting(
+        orders,
+        books,
+        journal,
+        lines,
+        settlements
+    )
+
+    row = result[
+        result["order_id"] == "ORD-01255"
+    ].iloc[0]
+
+    assert row["accounting_status"] == "INSUFFICIENT_DATA"
+
+    assert pd.isna(row["total_difference_vnd"])
+
+
+def test_accounting_cross_merchant_blocked(
+    accounting_data
+):
+
+    orders, books, journal, lines, settlements = (
+        accounting_data
+    )
+
+    books = books.copy()
+
+    books.loc[
+        books["order_id"] == "ORD-01255",
+        "merchant_id"
+    ] = "MCH-018"
+
+    result = reconcile_accounting(
+        orders,
+        books,
+        journal,
+        lines,
+        settlements
+    )
+
+    row = result[
+        result["order_id"] == "ORD-01255"
+    ].iloc[0]
+
+    assert row["merchant_id"] == "MCH-011"
+
+    assert row["accounting_status"] == "INSUFFICIENT_DATA"
+
+
+def test_accounting_future_cutoff(
+    accounting_data
+):
+
+    result = reconcile_accounting(
+        *accounting_data,
+        as_of="2026-08-31"
+    )
+
+    assert result.empty
+
+
+def test_accounting_offsetting_differences(
+    accounting_data
+):
+
+    orders, books, journal, lines, settlements = (
+        accounting_data
+    )
+
+    books = books.copy()
+
+    books["commission_booked_vnd"] = pd.to_numeric(
+        books["commission_booked_vnd"],
+        errors="coerce"
+    )
+
+    books.loc[
+        books["order_id"] == "ORD-01255",
+        "commission_booked_vnd"
+    ] = 2940
+
+    result = reconcile_accounting(
+        orders,
+        books,
+        journal,
+        lines,
+        settlements
+    )
+
+    row = result[
+        result["order_id"] == "ORD-01255"
+    ].iloc[0]
+
+    assert row["total_difference_vnd"] == 0
+
+    assert bool(row["has_accounting_difference"])
+
+    assert row["accounting_status"] == "DISCREPANCY"
+    # ========================================
+# CASH DRAWER RECONCILIATION TESTS
+# ========================================
+
+from core.reconcile import reconcile_cash_drawer
+
+
+@pytest.fixture(scope="module")
+def cash_drawer_data():
+
+    path = (
+        Path(__file__).resolve().parent.parent
+        / "data"
+        / "ai-merchant-revenue-assurance"
+        / "data"
+        / "revenue_assurance.sqlite"
+    )
+
+    conn = sqlite3.connect(
+        path.as_uri() + "?mode=ro",
+        uri=True
+    )
+
+    try:
+
+        tables = [
+            "sales_orders",
+            "payments",
+            "cash_drawer_daily"
+        ]
+
+        return tuple(
+            pd.read_sql_query(
+                f"SELECT * FROM {table}",
+                conn
+            )
+            for table in tables
+        )
+
+    finally:
+        conn.close()
+
+
+@pytest.fixture(scope="module")
+def cash_drawer_results(cash_drawer_data):
+
+    return reconcile_cash_drawer(
+        *cash_drawer_data
+    )
+
+
+def test_cash_drawer_shortage_count(
+    cash_drawer_results
+):
+
+    shortages = cash_drawer_results[
+        cash_drawer_results["cash_status"]
+        == "CASH_DRAWER_SHORT"
+    ]
+
+    assert len(shortages) == 15
+
+
+def test_cash_drawer_total_shortage(
+    cash_drawer_results
+):
+
+    shortages = cash_drawer_results[
+        cash_drawer_results["cash_status"]
+        == "CASH_DRAWER_SHORT"
+    ]
+
+    assert shortages["shortage_vnd"].sum() == 1022000
+
+
+def test_cash_drawer_specific_merchant(
+    cash_drawer_results
+):
+
+    row = cash_drawer_results[
+        (cash_drawer_results["merchant_id"] == "MCH-001")
+        & (
+            cash_drawer_results["business_date"]
+            == "2026-10-19"
+        )
+    ].iloc[0]
+
+    assert row["expected_cash_vnd"] == 52000
+
+    assert row["counted_cash_vnd"] == 42000
+
+    assert row["variance_vnd"] == -10000
+
+    assert row["shortage_vnd"] == 10000
+
+    assert row["cash_status"] == "CASH_DRAWER_SHORT"
+
+
+def test_cash_drawer_allocation_exists(
+    cash_drawer_results
+):
+
+    shortages = cash_drawer_results[
+        cash_drawer_results["cash_status"]
+        == "CASH_DRAWER_SHORT"
+    ]
+
+    assert shortages[
+        "allocated_order_id"
+    ].notna().all()
+
+
+def test_cash_drawer_unique_daily_result(
+    cash_drawer_results
+):
+
+    assert not cash_drawer_results.duplicated(
+        subset=[
+            "merchant_id",
+            "business_date"
+        ]
+    ).any()
+
+
+def test_cash_drawer_no_third_party_claim(
+    cash_drawer_results
+):
+
+    assert not cash_drawer_results[
+        "claim_allowed"
+    ].any()
+
+
+def test_cash_drawer_matched_records(
+    cash_drawer_results
+):
+
+    matched = cash_drawer_results[
+        cash_drawer_results["cash_status"]
+        == "MATCHED"
+    ]
+
+    assert not matched.empty
+
+    assert (
+        matched["shortage_vnd"] == 0
+    ).all()
+
+
+def test_cash_drawer_future_cutoff(
+    cash_drawer_data
+):
+
+    result = reconcile_cash_drawer(
+        *cash_drawer_data,
+        as_of="2026-08-31"
+    )
+
+    assert result.empty
+
+
+def test_cash_drawer_missing_record(
+    cash_drawer_data
+):
+
+    orders, payments, drawers = cash_drawer_data
+
+    drawers = drawers[
+        ~(
+            (drawers["merchant_id"] == "MCH-001")
+            & (
+                drawers["business_date"]
+                == "2026-10-19"
+            )
+        )
+    ]
+
+    result = reconcile_cash_drawer(
+        orders,
+        payments,
+        drawers
+    )
+
+    row = result[
+        (result["merchant_id"] == "MCH-001")
+        & (result["business_date"] == "2026-10-19")
+    ].iloc[0]
+
+    assert row["cash_status"] == "INSUFFICIENT_DATA"
+
+    assert pd.isna(row["shortage_vnd"])
+
+
+def test_cash_drawer_expected_conflict(
+    cash_drawer_data
+):
+
+    orders, payments, drawers = cash_drawer_data
+
+    drawers = drawers.copy()
+
+    drawers["expected_cash_vnd"] = pd.to_numeric(
+        drawers["expected_cash_vnd"],
+        errors="coerce"
+    )
+
+    mask = (
+        (drawers["merchant_id"] == "MCH-001")
+        & (
+            drawers["business_date"]
+            == "2026-10-19"
+        )
+    )
+
+    drawers.loc[
+        mask,
+        "expected_cash_vnd"
+    ] = 999999
+
+    result = reconcile_cash_drawer(
+        orders,
+        payments,
+        drawers
+    )
+
+    row = result[
+        (result["merchant_id"] == "MCH-001")
+        & (result["business_date"] == "2026-10-19")
+    ].iloc[0]
+
+    assert row["cash_status"] == (
+        "CASH_EXPECTATION_CONFLICT"
+    )
+
+    assert pd.isna(row["shortage_vnd"])
+    # ========================================
+# CASH ALLOCATION EDGE CASES
+# ========================================
+
+@pytest.fixture
+def sample_cash_allocation():
+
+    orders = pd.DataFrame([
+        {
+            "merchant_id": "MCH-TEST",
+            "order_id": "ORD-A",
+            "customer_payable_vnd": 100000
+        },
+        {
+            "merchant_id": "MCH-TEST",
+            "order_id": "ORD-B",
+            "customer_payable_vnd": 200000
+        }
+    ])
+
+    payments = pd.DataFrame([
+        {
+            "merchant_id": "MCH-TEST",
+            "order_id": "ORD-A",
+            "payment_id": "PAY-A",
+            "method_code": "CASH",
+            "status": "success",
+            "completed_at": "2026-12-01T10:00:00+07:00",
+            "amount_vnd": 100000
+        },
+        {
+            "merchant_id": "MCH-TEST",
+            "order_id": "ORD-B",
+            "payment_id": "PAY-B",
+            "method_code": "CASH",
+            "status": "success",
+            "completed_at": "2026-12-01T11:00:00+07:00",
+            "amount_vnd": 200000
+        }
+    ])
+
+    drawers = pd.DataFrame([
+        {
+            "merchant_id": "MCH-TEST",
+            "business_date": "2026-12-01",
+            "expected_cash_vnd": 300000,
+            "counted_cash_vnd": 250000,
+            "variance_vnd": -50000
+        }
+    ])
+
+    return orders, payments, drawers
+
+
+def test_cash_drawer_largest_order_allocation(
+    sample_cash_allocation
+):
+
+    result = reconcile_cash_drawer(
+        *sample_cash_allocation
+    )
+
+    row = result.iloc[0]
+
+    assert len(result) == 1
+
+    assert row["shortage_vnd"] == 50000
+
+    assert row["allocated_order_id"] == "ORD-B"
+
+
+def test_cash_drawer_equal_amount_tie_break(
+    sample_cash_allocation
+):
+
+    orders, payments, drawers = sample_cash_allocation
+
+    orders["customer_payable_vnd"] = 150000
+
+    payments["amount_vnd"] = 150000
+
+    result = reconcile_cash_drawer(
+        orders,
+        payments,
+        drawers
+    )
+
+    assert result.iloc[0][
+        "allocated_order_id"
+    ] == "ORD-B"
+
+
+def test_cash_drawer_cross_merchant_allocation(
+    sample_cash_allocation
+):
+
+    orders, payments, drawers = sample_cash_allocation
+
+    orders.loc[
+        orders["order_id"] == "ORD-B",
+        "merchant_id"
+    ] = "OTHER-MERCHANT"
+
+    result = reconcile_cash_drawer(
+        orders,
+        payments,
+        drawers
+    )
+
+    row = result.iloc[0]
+
+    assert row["cash_status"] == "INSUFFICIENT_DATA"
+
+    assert pd.isna(row["allocated_order_id"])
