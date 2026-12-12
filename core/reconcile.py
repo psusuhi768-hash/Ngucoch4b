@@ -1,4 +1,6 @@
 import pandas as pd
+import re
+from core.matching_rules import compare_vnd
 
 from core.forecast import (
     forecast_order,
@@ -13,12 +15,11 @@ def match_payments(order, payments):
 
     related = payments[
         (payments["merchant_id"] == order["merchant_id"])
-        & (
-            payments["provider_order_ref"].str.strip()
-            == order_ref
-        )
+        & payments["provider_order_ref"].fillna("").str.strip().eq(order_ref)
+        & bool(order_ref)
     ].copy()
-
+    if "channel_code" in related.columns and "channel_code" in order:
+        related = related[related["channel_code"].eq(order["channel_code"])]
     return related
 
 # Doi soat so tien khach hang da thanh toan
@@ -257,51 +258,21 @@ def match_settlement_lines(
         order, payments
     )
 
-    # 2. Lay ma giao dich cua cong thanh toan
-    txn_ids = (
-        related_payments["provider_txn_id"]
-        .dropna()
-        .astype(str)
-        .str.strip()
-        .tolist()
-    )
+    # Transaction IDs are scoped by merchant and provider.
+    order_ref = str(order["channel_order_ref"]).strip()
+    providers = set(related_payments["provider_code"].dropna())
+    txn_keys = {(r.provider_code, str(r.provider_txn_id).strip())
+                for r in related_payments.itertuples()
+                if pd.notna(r.provider_txn_id) and str(r.provider_txn_id).strip()}
+    scoped = settlement_lines[(settlement_lines["merchant_id"] == order["merchant_id"])
+                              & settlement_lines["provider_code"].isin(providers)]
+    match_txn = pd.Series([(r.provider_code, str(r.provider_txn_id).strip()) in txn_keys
+                           for r in scoped.itertuples()], index=scoped.index, dtype=bool)
+    match_ref = scoped["channel_order_ref"].fillna("").str.strip().eq(order_ref) & bool(order_ref)
+    return scoped[(match_txn | match_ref) & ~(
+        scoped["line_type"].eq("adjustment") & scoped["channel_order_ref"].fillna("").str.strip().eq("")
+    )].copy()
 
-    txn_ids = [
-        txn for txn in txn_ids
-        if txn != ""
-    ]
-
-    # 3. Chuan hoa ma tham chieu don hang
-    order_ref = str(
-        order["channel_order_ref"]
-    ).strip()
-
-    # 4. Loc settlement cua dung merchant
-    merchant_lines = settlement_lines[
-        settlement_lines["merchant_id"]
-        == order["merchant_id"]
-    ]
-
-    # 5. Lien ket theo ma giao dich
-    match_txn = (
-        merchant_lines["provider_txn_id"]
-        .str.strip()
-        .isin(txn_ids)
-    )
-
-    # 6. Lien ket theo ma don hang
-    match_ref = (
-        merchant_lines["channel_order_ref"]
-        .str.strip()
-        == order_ref
-    ) & (order_ref != "")
-
-    # 7. Tim tat ca dong lien quan
-    related_lines = merchant_lines[
-        match_txn | match_ref
-    ].copy()
-
-    return related_lines
 
 def reconcile_settlement(
     order,
@@ -317,6 +288,22 @@ def reconcile_settlement(
         settlement_lines
     )
 
+    # Preserve conflicting evidence, but never confirm the resulting order receipt.
+    order_ref = _clean_ref(order["channel_order_ref"])
+    linked_payments = match_payments(order, payments)
+    txn_keys = {(r.provider_code, _clean_ref(r.provider_txn_id)) for r in linked_payments.itertuples()
+                if _clean_ref(r.provider_txn_id)}
+    link_conflict = any(
+        (_clean_ref(r.channel_order_ref) and _clean_ref(r.channel_order_ref) != order_ref)
+        or (_clean_ref(r.provider_txn_id) and (r.provider_code, _clean_ref(r.provider_txn_id)) not in txn_keys)
+        for r in related.itertuples()
+    )
+    # A duplicate transaction key is not reliable evidence even when money totals match.
+    scoped_payments = payments[payments["merchant_id"].eq(order["merchant_id"])]
+    counts = scoped_payments.assign(clean_txn=scoped_payments["provider_txn_id"].map(_clean_ref))
+    for provider, txn in txn_keys:
+        if (counts["provider_code"].eq(provider) & counts["clean_txn"].eq(txn)).sum() != 1:
+            link_conflict = True
     # 2. Tong hop so tien theo line_type
     amounts = (
         related.groupby("line_type")["amount_vnd"]
@@ -409,43 +396,50 @@ def reconcile_settlement(
             .tolist()
         ),
 
-        "has_settlement": not related.empty
+        "has_settlement": not related.empty,
+        "settlement_link_conflict": bool(link_conflict)
     }
 
+def _clean_ref(value):
+    return "" if pd.isna(value) else str(value).strip()
+
+
+def _reference_tokens(value):
+    return set(re.findall(r"[A-Za-z0-9_-]+", _clean_ref(value)))
+
+
+def _bank_match(settlement, bank_statement):
+    """Exact scoped reference first, then conservative whole-token fallback."""
+    ref = _clean_ref(settlement.get("bank_reference"))
+    account = _clean_ref(settlement.get("bank_account_no"))
+    provider = _clean_ref(settlement.get("provider_code"))
+    scoped = bank_statement[bank_statement["merchant_id"].eq(settlement["merchant_id"])]
+    if not account:
+        return scoped.iloc[:0].copy(), "NONE"
+    scoped = scoped[scoped["account_no"].map(_clean_ref).eq(account)]
+    exact = scoped[scoped["end_to_end_id"].map(_clean_ref).eq(ref)] if ref else scoped.iloc[:0]
+    if not exact.empty:
+        return exact.copy(), "EXACT_END_TO_END_ID"
+    # The source CSV uses description for bank narrative. Never match by amount alone.
+    known = {ref, _clean_ref(settlement.get("settlement_id"))} - {""}
+    if not known or not provider:
+        return scoped.iloc[:0].copy(), "NONE"
+    candidates = scoped[scoped["end_to_end_id"].map(_clean_ref).eq("")]
+    if candidates.empty:
+        return candidates.copy(), "NONE"
+    def supports(row):
+        tokens = _reference_tokens(row.get("narrative", row.get("description", "")))
+        refs = {t for t in tokens if re.fullmatch(r"(?:STL-\d+|E2ESTL\d+)", t)}
+        bank_id = _clean_ref(row.get("bank_ref"))
+        return (bool(tokens & known) and refs <= known and (not bank_id or bank_id in known)
+                and _clean_ref(row.get("counterparty")).upper() == provider.upper())
+    candidates = candidates[candidates.apply(supports, axis=1)]
+    return candidates.copy(), "NARRATIVE_TOKEN" if not candidates.empty else "NONE"
+
+
 def match_bank_entries(settlement, bank_statement):
+    return _bank_match(settlement, bank_statement)[0]
 
-    bank_ref = settlement["bank_reference"]
-
-    # Khong lien ket bang ma bi thieu
-    if pd.isna(bank_ref) or not str(bank_ref).strip():
-        return bank_statement.iloc[0:0].copy()
-
-    bank_ref = str(bank_ref).strip()
-
-    # Lien ket theo merchant va ma tham chieu
-    related = bank_statement[
-        (
-            bank_statement["merchant_id"]
-            == settlement["merchant_id"]
-        )
-        & (
-            bank_statement["end_to_end_id"]
-            .str.strip()
-            == bank_ref
-        )
-    ].copy()
-
-    # Kiem tra tai khoan nhan tien
-    account = settlement["bank_account_no"]
-
-    if pd.notna(account) and str(account).strip():
-
-        related = related[
-            related["account_no"].str.strip()
-            == str(account).strip()
-        ]
-
-    return related
 
 def reconcile_bank_batch(
     settlement,
@@ -453,10 +447,7 @@ def reconcile_bank_batch(
 ):
 
     # 1. Tim giao dich ngan hang
-    related = match_bank_entries(
-        settlement,
-        bank_statement
-    )
+    related, match_method = _bank_match(settlement, bank_statement)
 
     # 2. So tien theo settlement
     expected = int(settlement["net_vnd"])
@@ -479,6 +470,11 @@ def reconcile_bank_batch(
     if related.empty:
 
         bank_status = "BANK_ENTRY_NOT_FOUND"
+
+    elif len(related) != 1 or related["amount_vnd"].isna().any():
+
+        bank_status = "BANK_REFERENCE_AMBIGUOUS"
+        bank_amount = difference = None
 
     elif difference == 0:
 
@@ -504,7 +500,8 @@ def reconcile_bank_batch(
         "bank_statement_line_ids": (
             related["statement_line_id"].tolist()
         ),
-        "bank_status": bank_status
+        "bank_status": bank_status,
+        "bank_match_method": match_method
     }
 
 def reconcile_all_bank_batches(
@@ -523,7 +520,18 @@ def reconcile_all_bank_batches(
 
         results.append(result)
 
-    return pd.DataFrame(results)
+    frame = pd.DataFrame(results)
+    if not frame.empty:
+        counts = {}
+        for ids in frame["bank_statement_line_ids"]:
+            for bid in ids:
+                counts[bid] = counts.get(bid, 0) + 1
+        for idx, row in frame.iterrows():
+            if any(counts[bid] > 1 for bid in row["bank_statement_line_ids"]):
+                frame.at[idx, "bank_status"] = "BANK_REFERENCE_AMBIGUOUS"
+                frame.at[idx, "bank_amount_vnd"] = None
+                frame.at[idx, "bank_difference_vnd"] = None
+    return frame
 
 def check_settlement_batch(
     settlement,
@@ -603,7 +611,7 @@ def reconcile_bank_order(
     # 3. Kiem tra tung batch lien quan
     batch_results = []
     bank_line_ids = []
-    all_matched = True
+    all_matched = not result["settlement_link_conflict"]
 
     for settlement_id in result["settlement_ids"]:
 
@@ -623,6 +631,11 @@ def reconcile_bank_order(
             continue
 
         settlement = matched.iloc[0]
+        ref = _clean_ref(settlement.get("bank_reference"))
+        same_scope = settlements[settlements["merchant_id"].eq(order["merchant_id"])]
+        if ref and same_scope["bank_reference"].map(_clean_ref).eq(ref).sum() != 1:
+            all_matched = False
+            continue
 
         # Kiem tra tong cac dong chi tiet
         batch_check = check_settlement_batch(
@@ -734,6 +747,15 @@ def classify_bank_entries(
         "bank_category"
     ] = "SETTLEMENT_PAYOUT"
 
+    # Reserve narrative-linked payout candidates, including amount discrepancies.
+    exact_keys = set(zip(bank.loc[payout_mask, "merchant_id"], bank.loc[payout_mask, "end_to_end_id"].map(_clean_ref)))
+    for _, settlement in settlements.iterrows():
+        key = (settlement["merchant_id"], _clean_ref(settlement.get("bank_reference")))
+        if key not in exact_keys:
+            related, method = _bank_match(settlement, bank)
+            if method == "NARRATIVE_TOKEN":
+                payout_mask.loc[related.index] = True
+                bank.loc[related.index, "bank_category"] = "SETTLEMENT_PAYOUT"
     # 5. Phan loai cac dong ngoai payout
     outside = ~payout_mask
 
@@ -1312,6 +1334,7 @@ def reconcile_accounting(
                 "actual_vnd": actual,
                 "booked_vnd": booked,
                 "difference_vnd": difference,
+                "rounding_comparison": compare_vnd(booked, actual, line_type),
                 "settlement_line_ids": sorted(
                     fee_lines["line_id"]
                     .dropna()

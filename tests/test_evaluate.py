@@ -7,7 +7,7 @@ def data():
 
 @pytest.mark.parametrize('merchant,order,code,exposure,amount,levels', [
     ('MCH-018','ORD-00047','COD_NOT_REMITTED',418460,418460,1),
-    ('MCH-011','ORD-00373','DUPLICATE_CAPTURE',-922807,931000,1),
+    ('MCH-011','ORD-00373','DUPLICATE_CAPTURE',-922807,931000,2),
     ('MCH-018','ORD-02186','IN_TRANSIT',0,None,0),
     ('MCH-011','ORD-01255','STALE_FEE_SCHEDULE',0,2940,2),
 ])

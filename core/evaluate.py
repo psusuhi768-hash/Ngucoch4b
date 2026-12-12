@@ -121,6 +121,10 @@ def _evaluate_primary(merchant_id, order_id, data):
         result['findings'] = [{'root_cause_code': code, 'open_exposure_vnd': exposure,
                                'action_amount_vnd': amount, 'action_type': action}]
         return result
+    # Do not conclude a finding when settlement keys conflict.
+    if bank.get('settlement_link_conflict'):
+        result['review_reason'] = 'Conflicting settlement transaction or order references'
+        return result
     # Do not conclude a single-cause finding where known overlapping evidence exists.
     cb = _rows(scoped['chargebacks'], merchant_id, order_id)
     cash = _rows(scoped['cash'], merchant_id, order_id, 'allocated_order_id')
@@ -239,8 +243,14 @@ def _evaluate_primary(merchant_id, order_id, data):
         if (order['fulfillment_status'] == 'delivered' and len(captures) == 2
                 and captures['amount_vnd'].eq(refund['customer_payable_vnd']).all()
                 and refund['refunded_amount_vnd'] == 0 and actual is not None and actual > expected):
+            # If the confirmed bank receipt is not fully recorded in books, resolving the
+            # duplicate also requires accounting reconciliation. Fail closed if unknown.
+            booked_bank = _number(book['bank_booked_vnd']) if book is not None else None
+            impacts_books = booked_bank != actual
+            if book is not None:
+                evidence('ar_subledger', [order_id], {'bank_booked_vnd': booked_bank})
             return finding('DUPLICATE_CAPTURE', 'DUPLICATE_CAPTURE', expected-actual,
-                           'PROPOSE_REFUND', refund['customer_money_due_vnd'])
+                           'PROPOSE_REFUND', refund['customer_money_due_vnd'], impacts_books)
         return result
     cod = reconcile_cod(order_id, orders, payments, scoped['contracts'], scoped['cod'])
     if cod is not None and bank['bank_order_status'] == 'NO_SETTLEMENT':
