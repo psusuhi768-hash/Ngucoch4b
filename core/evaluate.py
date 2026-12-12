@@ -6,6 +6,7 @@ from datetime import date
 import pandas as pd
 
 from core import data_loader as dl
+from core.reporting_rules import business_ageing
 from core.forecast import AS_OF_DATE, forecast_order, calculate_expected_net, select_contract, calculate_expected_payout_date, calculate_grace_deadline
 from core.reconcile import (
     match_payments, reconcile_refund, reconcile_cod, reconcile_bank_order,
@@ -190,7 +191,7 @@ def evaluate_order(merchant_id, order_id, data):
                 evidence('merchant_provider_contracts',[contract['contract_id']])
                 evidence('ar_subledger',[order_id],{'open_ar_vnd':estimate})
                 result.update(internal_payout_estimate_date=internal_date, internal_grace_deadline=deadline,
-                              exposure_basis='INTERNAL_HOLD_ESTIMATE', overdue_days=(AS_OF_DATE-date.fromisoformat(deadline)).days)
+                              exposure_basis='INTERNAL_HOLD_ESTIMATE', overdue_days=business_ageing(deadline, AS_OF_DATE))
                 return finding('PROVIDER_HOLD','OVERDUE',estimate,'REVIEW_PROVIDER_HOLD',estimate)
         if (len(related)>0 and related['status'].eq('failed').all() and not bank['has_settlement']
                 and order.get('oms_payment_status')=='paid' and order['fulfillment_status']=='delivered'
@@ -248,7 +249,7 @@ def evaluate_order(merchant_id, order_id, data):
             if cod['cod_status'] == 'COD_OVERDUE':
                 result['actual_received_vnd'] = 0
                 result['difference_vnd'] = expected
-                result['overdue_days'] = (AS_OF_DATE-date.fromisoformat(forecast['grace_deadline'])).days
+                result['overdue_days'] = business_ageing(forecast['grace_deadline'], AS_OF_DATE)
                 return finding('COD_NOT_REMITTED', 'OVERDUE', expected, 'PREPARE_CARRIER_CLAIM', expected)
             if cod['cod_status'] == 'IN_TRANSIT':
                 result['overdue_days'] = 0
@@ -287,9 +288,9 @@ def evaluate_order(merchant_id, order_id, data):
     if (full_capture and expected > 0 and not bank['has_settlement'] and cod is None
             and not related['method_code'].isin(['CASH', 'TRANSFER', 'COD']).any()
             and forecast['grace_deadline']):
-        overdue = (AS_OF_DATE-date.fromisoformat(forecast['grace_deadline'])).days
+        overdue = business_ageing(forecast['grace_deadline'], AS_OF_DATE)
         result['overdue_days'] = max(0, overdue)
-        if overdue <= 0:
+        if AS_OF_DATE <= date.fromisoformat(forecast['grace_deadline']):
             return finding('IN_TRANSIT', 'IN_TRANSIT', 0, None, priority='NONE')
         # Absence of payout alone is not enough if books claim receipt.
         if book is not None and _number(book['bank_booked_vnd']) == 0:
