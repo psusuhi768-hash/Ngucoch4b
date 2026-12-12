@@ -36,7 +36,7 @@ def test_missing_bank_confirmation(data):
 
 
 @pytest.mark.parametrize('merchant,order,code,exposure,amount,levels', [
-    ('MCH-001','ORD-01335','CASH_DRAWER_SHORT',10000,10000,1),
+    ('MCH-001','ORD-01335','CASH_DRAWER_SHORT',10000,10000,0),
     ('MCH-001','ORD-01219','CHARGEBACK',339000,339000,2),
     ('MCH-017','ORD-00035','FEE_NOT_ACCRUED',0,4409,2),
     ('MCH-002','ORD-00114','COMMISSION_NOT_ACCRUED',0,7995,2),
@@ -48,7 +48,7 @@ def test_additional_rules(data,merchant,order,code,exposure,amount,levels):
     assert r['open_exposure_vnd']==exposure
     assert r['action_amount_vnd']==amount
     assert r['approval_levels']==levels
-    assert r['approval_allowed']
+    assert r['approval_allowed']==(levels>0)
     assert len(r['findings'])==1
     if code=='CASH_DRAWER_SHORT':
         assert not r['claim_allowed']
@@ -61,7 +61,7 @@ def test_transfer_candidate_not_confirmed(data):
     assert r['open_exposure_vnd'] is None
     assert r['insufficient_data']
     assert not r['approval_allowed']
-    assert r['confidence_level']=='MEDIUM'
+    assert r['confidence_level']=='LOW'
 
 
 def test_chargeback_overlapping_cash_blocks_approval(data):

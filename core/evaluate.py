@@ -6,7 +6,8 @@ from datetime import date
 import pandas as pd
 
 from core import data_loader as dl
-from core.reporting_rules import business_ageing
+from core.reporting_rules import business_ageing, queue_group
+from core.evidence import build_evidence
 from core.forecast import AS_OF_DATE, forecast_order, calculate_expected_net, select_contract, calculate_expected_payout_date, calculate_grace_deadline
 from core.reconcile import (
     match_payments, reconcile_refund, reconcile_cod, reconcile_bank_order,
@@ -51,7 +52,7 @@ def _number(value):
     return None if pd.isna(value) else int(value)
 
 
-def evaluate_order(merchant_id, order_id, data):
+def _evaluate_primary(merchant_id, order_id, data):
     """Evaluate one scoped order; caller must still enforce authenticated membership."""
     orders = data['orders'][data['orders']['merchant_id'] == merchant_id]
     selected = orders[orders['order_id'] == order_id]
@@ -86,9 +87,10 @@ def evaluate_order(merchant_id, order_id, data):
             result['evidence'].append({'source_table': table, 'record_id': str(record_id),
                                        'facts': facts or {}})
     evidence('sales_orders', [order_id], {'customer_payable_vnd': refund['customer_payable_vnd']})
-    evidence('payments', refund['captured_payment_ids'])
+    evidence('payments', related['payment_id'])
     evidence('refunds', refund['completed_refund_ids'])
     evidence('settlement_lines', bank['settlement_line_ids'])
+    evidence('settlements', bank['settlement_ids'])
     evidence('bank_statement', bank['bank_statement_line_ids'])
     try:
         forecast = forecast_order(order_id, orders, payments, scoped['contracts'])
@@ -356,3 +358,45 @@ def evaluate_all(data):
     """Offline use only; never expose this function directly to merchant callers."""
     return [r for merchant in data['orders']['merchant_id'].unique()
             for r in evaluate_merchant(merchant, data)]
+
+
+# BA 1.2: conservative evidence review boundary.
+def evaluate_order(merchant_id, order_id, data):
+    r = _evaluate_primary(merchant_id, order_id, data)
+    code = r['root_cause_code']
+    signals = []
+    for key, col, kind, expected in (
+        ('chargebacks','order_id','CHARGEBACK_PRESENT','CHARGEBACK'),
+        ('cash','allocated_order_id','CASH_ALLOCATION_PRESENT','CASH_DRAWER_SHORT'),
+    ):
+        rows = _rows(data[key], merchant_id, order_id, col)
+        if not rows.empty and code != expected:
+            ids = rows['statement_line_id'].astype(str).tolist() if key == 'chargebacks' else [f'{merchant_id}/{d}' for d in rows['business_date']]
+            signals.append(dict(signal_type=kind, record_ids=sorted(set(ids)), open_exposure_vnd=None, approval_allowed=False))
+    if r['customer_money_due_vnd'] and code not in ('DUPLICATE_CAPTURE','CANCEL_NOT_REFUNDED'):
+        signals.append(dict(signal_type='CUSTOMER_MONEY_REVIEW',record_ids=[order_id],open_exposure_vnd=None,approval_allowed=False))
+    r['secondary_signals'] = signals
+    r['evidence'] = build_evidence(r['evidence'], data, merchant_id, order_id)
+    missing = [f"{e['source_table']}:{e['record_id']}" for e in r['evidence'] if not e['source_found']]
+    r['missing_or_ambiguous_evidence'] = missing
+    if missing or signals:
+        r.update(insufficient_data=True,status='NEEDS_REVIEW',review_reason='Missing/ambiguous evidence or overlapping money signals')
+    if r['insufficient_data']:
+        r.update(confidence_level='LOW',open_exposure_vnd=None,approval_allowed=False,approval_levels=None,claim_allowed=False,action_type=None,action_amount_vnd=None)
+        for f in r['findings']:
+            f.update(open_exposure_vnd=None,action_type=None,action_amount_vnd=None,approval_allowed=False)
+    # Cash order finding is a technical allocation, not an actionable proposal.
+    r['kpi_excluded'] = code == 'CASH_DRAWER_SHORT'
+    if r['kpi_excluded']:
+        r.update(approval_allowed=False,approval_levels=None if r['insufficient_data'] else 0,claim_allowed=False,third_party_export_allowed=False)
+        for f in r['findings']:
+            f['approval_allowed'] = False
+    r['queue_group'] = queue_group(r)
+    owners = {'COD_NOT_REMITTED':'carrier_ops','TRANSFER_UNMATCHED':'bank_recon','CASH_DRAWER_SHORT':'store_ops','PAYOUT_NETTING':'marketplace_ops',
+              **dict.fromkeys(('FEE_NOT_ACCRUED','STALE_FEE_SCHEDULE','REFUND_NOT_SYNCED','PARTIAL_PAYMENT','PLATFORM_SUBSIDY_MISSING','COMMISSION_NOT_ACCRUED','CANCEL_NOT_REFUNDED','WITHHOLDING_NOT_ACCRUED'),'merchant_finance')}
+    r['default_owner'] = owners.get(code,'payment_ops') if code not in (None,'NONE','IN_TRANSIT') else None
+    age = r['overdue_days']
+    r['ageing_bucket'] = None if age is None else 'NOT_OVERDUE' if age == 0 else '1-7' if age <= 7 else '8-30' if age <= 30 else '31+'
+    r['confidence_reason'] = r['review_reason'] if r['insufficient_data'] else 'Primary rule conditions satisfied; linked source evidence'
+    r['exposure_aggregation'] = 'UNRESOLVED' if r['open_exposure_vnd'] is None else 'PRIMARY_ONLY'
+    return r
