@@ -161,6 +161,18 @@ def register(app, db_path, actor, scoped, detail, fail, base, snapshot=None):
         if level==2:
             return role=='OWNER' and len(aa)==1 and aa[0]['approval_level']==1 and aa[0]['identity_id'] is not None and aa[0]['approver_id']!=a['user_id'] and aa[0]['identity_id']!=identity
         return role in ('OWNER','ACCOUNTANT') and not aa
+    def l2_availability(c,p,s,aa):
+        # Count independent eligible identities, not accounts or current sessions.
+        # Reuse the exact approval predicate; no identity identifiers leave the API.
+        if p['status'] != 'PENDING_L2':
+            return None
+        candidates=c.execute('''SELECT m.user_id,m.role,i.identity_id
+            FROM merchant_memberships m JOIN users u ON u.user_id=m.user_id
+            JOIN demo_verified_identities i ON i.user_id=m.user_id
+            WHERE m.merchant_id=? AND m.role='OWNER' AND m.is_active=1
+              AND u.is_active=1''',(p['merchant_id'],)).fetchall()
+        return len({x['identity_id'] for x in candidates if x['identity_id']
+                    and eligible(c,p,s,aa,{'user_id':x['user_id']},x['role'],x['identity_id'],2)})
     def assigned_owner(c,p,s,a,role):
         return role=='OWNER' and c.execute('SELECT 1 FROM demo_owner_assignments WHERE merchant_id=? AND owner_group=? AND user_id=? AND is_active=1',(p['merchant_id'],s['default_owner'],a['user_id'])).fetchone() is not None
     def confirmation(c,p):
@@ -179,6 +191,10 @@ def register(app, db_path, actor, scoped, detail, fail, base, snapshot=None):
         aa=approvals(c,p); r=dict(p); confirmed=confirmation(c,p); assigned=assigned_owner(c,p,s,a,role)
         for k in ('impacts_books','is_customer_money','insufficient_data'): r[k]=bool(r[k])
         r.update(finding_id=None,creation_source=s['creation_source'],default_owner=s['default_owner'],owner_confirmed=confirmed is not None,approval_levels=levels(p),linked_source_ids=json.loads(s['evidence_refs']),approvals=[{k:v for k,v in dict(x).items() if k not in ('identity_id','merchant_id')} for x in aa],can_approve_l1=eligible(c,p,s,aa,a,role,identity,1),can_approve_l2=eligible(c,p,s,aa,a,role,identity,2),can_export_evidence=approved_pack(c,p,s) is not None,can_record_execution=bool(assigned and confirmed and confirmed['user_id']==a['user_id'] and confirmed['identity_id']==identity and p['status']=='APPROVED'),can_confirm_owner=bool(assigned and not confirmed and p['status']=='APPROVED'))
+        checker_count=l2_availability(c,p,s,aa)
+        r.update(eligible_l2_checker_count=checker_count,
+                 l2_checker_available=None if checker_count is None else checker_count>0,
+                 display_status='PENDING_SECOND_APPROVER' if checker_count==0 else p['status'])
         link=c.execute('SELECT investigation_id FROM proposal_investigations WHERE merchant_id=? AND proposal_id=?',(p['merchant_id'],p['proposal_id'])).fetchone()
         r['investigation_id']=link['investigation_id'] if link and p['proposal_version']==1 else None
         return r
