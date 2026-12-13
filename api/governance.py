@@ -35,6 +35,8 @@ def setup(db_path=APP_DB_PATH):
     try:
         with c:
             c.executescript(SCHEMA)
+            if 'author_user_id' not in {x['name'] for x in c.execute('PRAGMA table_info(proposal_version_security)')}:
+                c.execute('ALTER TABLE proposal_version_security ADD COLUMN author_user_id TEXT REFERENCES users(user_id)')
             for table in HISTORY:
                 for op in ('UPDATE','DELETE'):
                     c.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_{op.lower()} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'Immutable history'); END")
@@ -52,6 +54,8 @@ class Create(StrictBody):
     investigation_id: str|None=None
 class Version(StrictBody):
     expected_version: StrictInt
+class Reason(Version):
+    reason: str
 class Approve(Version):
     approval_level: StrictInt
 
@@ -89,7 +93,7 @@ def register(app, db_path, actor, scoped, detail, fail, base):
     def levels(p): return 2 if abs(p['amount_vnd'])>1000000 or p['impacts_books'] or (p['action_type']=='MARK_NO_ACTION' and p['is_customer_money']) else 1
     def eligible(p,s,aa,a,role,identity,level):
         if p['insufficient_data'] or p['confidence_level']=='LOW' or p['status']!=f'PENDING_L{level}': return False
-        if s['creation_source']=='MANUAL_CREATED' and (p['created_by']==a['user_id'] or s['author_identity_id']==identity): return False
+        if s['creation_source']=='MANUAL_CREATED' and (p['created_by']==a['user_id'] or s['author_user_id']==a['user_id'] or s['author_identity_id']==identity): return False
         if level==2:
             return role=='OWNER' and len(aa)==1 and aa[0]['approval_level']==1 and aa[0]['identity_id'] is not None and aa[0]['approver_id']!=a['user_id'] and aa[0]['identity_id']!=identity
         return role in ('OWNER','ACCOUNTANT') and not aa
@@ -98,9 +102,9 @@ def register(app, db_path, actor, scoped, detail, fail, base):
         for k in ('impacts_books','is_customer_money','insufficient_data'): r[k]=bool(r[k])
         r.update(finding_id=None,creation_source=s['creation_source'],default_owner=s['default_owner'],owner_confirmed=False,approval_levels=levels(p),linked_source_ids=json.loads(s['evidence_refs']),approvals=[{k:v for k,v in dict(x).items() if k not in ('identity_id','merchant_id')} for x in aa],can_approve_l1=eligible(p,s,aa,a,role,identity,1),can_approve_l2=eligible(p,s,aa,a,role,identity,2),can_export_evidence=False,can_record_execution=False)
         return r
-    def audit(c,p,s,a,role,identity,event,old):
+    def audit(c,p,s,a,role,identity,event,old,reason=None):
         aid=uid('AUD'); aa={x['approval_level']:x for x in approvals(c,p)}
-        c.execute('''INSERT INTO audit_logs(audit_id,merchant_id,actor_id,actor_role,event_type,entity_type,entity_id,proposal_id,proposal_version,old_status,new_status,linked_source_ids,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',(aid,p['merchant_id'],a['user_id'],role,event,'PROPOSAL',p['proposal_id'],p['proposal_id'],p['proposal_version'],old,p['status'],s['evidence_refs'],now()))
+        c.execute('''INSERT INTO audit_logs(audit_id,merchant_id,actor_id,actor_role,event_type,entity_type,entity_id,proposal_id,proposal_version,old_status,new_status,linked_source_ids,created_at,reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',(aid,p['merchant_id'],a['user_id'],role,event,'PROPOSAL',p['proposal_id'],p['proposal_id'],p['proposal_version'],old,p['status'],s['evidence_refs'],now(),reason))
         def val(n,k): return aa[n][k] if n in aa else None
         c.execute('INSERT INTO approval_audit_context VALUES (?,?,?,?,?,?,?)',(aid,identity,val(1,'approver_id'),val(2,'approver_id'),val(1,'identity_id'),val(2,'identity_id'),'BA-1.2'))
     @app.get(path)
@@ -124,7 +128,7 @@ def register(app, db_path, actor, scoped, detail, fail, base):
             if c.execute("SELECT 1 FROM proposals WHERE merchant_id=? AND order_id=? AND status NOT IN ('REJECTED','CLOSED_NO_ACTION')",(mid,body.order_id)).fetchone(): fail(409,'INVALID_STATE','Proposal already exists')
             pid=uid('PRP'); t=now()
             c.execute('''INSERT INTO proposals(proposal_id,merchant_id,order_id,action_type,title,explanation,amount_vnd,impacts_books,is_customer_money,confidence_level,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',(pid,mid,body.order_id,r['action_type'],r['root_cause_code'],'System-generated rule action',amount,int(books),int(bool(r['is_customer_money'])),r['confidence_level'],a['user_id'],t,t))
-            c.execute('INSERT INTO proposal_version_security VALUES (?,?,?,?,?,?,?)',(pid,mid,1,'SYSTEM_GENERATED',None,json.dumps(refs),r['default_owner']))
+            c.execute('INSERT INTO proposal_version_security(proposal_id,merchant_id,proposal_version,creation_source,author_identity_id,evidence_refs,default_owner) VALUES (?,?,?,?,?,?,?)',(pid,mid,1,'SYSTEM_GENERATED',None,json.dumps(refs),r['default_owner']))
             p,s=load(c,mid,pid); audit(c,p,s,a,role,identity,'PROPOSAL_CREATED',None); return view(c,p,s,a,role,identity)
     def change(mid,pid,body,a,approval=False):
         with transaction(mid,a) as (c,role,identity):
@@ -148,6 +152,44 @@ def register(app, db_path, actor, scoped, detail, fail, base):
     def submit(proposal_id:str,body:Version,mid=Depends(scoped),a=Depends(actor)): return change(mid,proposal_id,body,a)
     @app.post(path+'/{proposal_id}/approvals')
     def approve(proposal_id:str,body:Approve,mid=Depends(scoped),a=Depends(actor)): return change(mid,proposal_id,body,a,True)
+
+
+    # Until the dedicated PII service is installed, persist only reviewed reason text.
+    reasons={'Evidence needs verification','Incorrect proposed action','Additional review required','Rechecked source evidence'}
+    def lifecycle(mid,pid,body,a,operation):
+        reason=body.reason.strip()
+        if reason not in reasons: fail(422,'VALIDATION_ERROR','Select a supported review reason')
+        with transaction(mid,a) as (c,role,identity):
+            p,s=load(c,mid,pid); old=p['status']; version=p['proposal_version']
+            if body.expected_version!=version: fail(409,'VERSION_CONFLICT','Reload proposal')
+            if operation in ('reject','return-for-revision'):
+                lv=1 if old=='PENDING_L1' else 2 if old=='PENDING_L2' else 0
+                if not lv or not eligible(p,s,approvals(c,p),a,role,identity,lv):
+                    fail(409,'INVALID_STATE','Review decision not permitted')
+                target='REJECTED' if operation=='reject' else 'PROPOSED'
+                next_version=version if operation=='reject' else version+1
+                source=s['creation_source']; author_identity=s['author_identity_id']; author_user=s['author_user_id']; refs=s['evidence_refs']; owner=s['default_owner']
+                c.execute('UPDATE proposals SET status=?,proposal_version=?,reason=?,updated_at=? WHERE merchant_id=? AND proposal_id=?',(target,next_version,reason,now(),mid,pid))
+            else:
+                if old!='PROPOSED': fail(409,'INVALID_STATE','Only draft proposals can be revised')
+                r=detail(mid,p['order_id'])
+                refs_list=sorted({e['evidence_ref'] for e in r['evidence'] if e['source_found']})
+                if not r['approval_allowed'] or r['insufficient_data'] or r['confidence_level']=='LOW' or r['action_type'] not in ('CLAIM','REFUND','JOURNAL_CORRECTION','PREPARE_DISPUTE_EVIDENCE','REVIEW_CUSTOMER_RECEIVABLE','REVIEW_PROVIDER_HOLD','HOLD_AND_VERIFY') or type(r['action_amount_vnd'])!=int or type(r['impacts_books'])!=bool or not refs_list:
+                    fail(409,'INSUFFICIENT_EVIDENCE','Action not eligible for proposal')
+                if p['reason']==reason: fail(409,'INVALID_STATE','Revision must change draft content')
+                next_version=version+1; source='MANUAL_CREATED'; author_identity=identity; author_user=a['user_id']; refs=json.dumps(refs_list); owner=r['default_owner']
+                c.execute('''UPDATE proposals SET action_type=?,title=?,amount_vnd=?,impacts_books=?,is_customer_money=?,confidence_level=?,reason=?,proposal_version=?,updated_at=? WHERE merchant_id=? AND proposal_id=?''',(r['action_type'],r['root_cause_code'],r['action_amount_vnd'],int(r['impacts_books']),int(bool(r['is_customer_money'])),r['confidence_level'],reason,next_version,now(),mid,pid))
+            if next_version!=version:
+                c.execute('INSERT INTO proposal_version_security(proposal_id,merchant_id,proposal_version,creation_source,author_identity_id,evidence_refs,default_owner,author_user_id) VALUES (?,?,?,?,?,?,?,?)',(pid,mid,next_version,source,author_identity,refs,owner,author_user))
+            p,s=load(c,mid,pid)
+            audit(c,p,s,a,role,identity,{'reject':'PROPOSAL_REJECTED','return-for-revision':'PROPOSAL_RETURNED','revise':'PROPOSAL_REVISED'}[operation],old,reason)
+            return view(c,p,s,a,role,identity)
+    @app.post(path+'/{proposal_id}/reject')
+    def reject(proposal_id:str,body:Reason,mid=Depends(scoped),a=Depends(actor)): return lifecycle(mid,proposal_id,body,a,'reject')
+    @app.post(path+'/{proposal_id}/return-for-revision')
+    def return_for_revision(proposal_id:str,body:Reason,mid=Depends(scoped),a=Depends(actor)): return lifecycle(mid,proposal_id,body,a,'return-for-revision')
+    @app.post(path+'/{proposal_id}/revise')
+    def revise(proposal_id:str,body:Reason,mid=Depends(scoped),a=Depends(actor)): return lifecycle(mid,proposal_id,body,a,'revise')
 
 if __name__=='__main__':
     setup()
