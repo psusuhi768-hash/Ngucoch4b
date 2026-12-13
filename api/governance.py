@@ -86,6 +86,45 @@ class Execution(Version):
 def now(): return datetime.now(timezone.utc).isoformat()
 def uid(prefix): return prefix+'-'+uuid4().hex
 
+# A positive UI/engine flag alone cannot authorize a contradictory proposal.
+PROPOSAL_STATUSES = frozenset({'OVERDUE','MONEY_AT_RISK','CUSTOMER_MONEY','DUPLICATE_CAPTURE','BOOK_MISMATCH'})
+PROPOSAL_ACTIONS = frozenset({'CLAIM','REFUND','JOURNAL_CORRECTION','PREPARE_DISPUTE_EVIDENCE','REVIEW_CUSTOMER_RECEIVABLE','REVIEW_PROVIDER_HOLD','HOLD_AND_VERIFY'})
+
+
+def proposal_evidence_refs(row, mid, oid):
+    """Validate the authoritative projection before accepting create/revise/export.
+
+    Missing source records are not citations. Verified records must have the
+    canonical reference and exact scope; never relabel a conflicting record.
+    """
+    if (row.get('merchant_id') != mid or row.get('order_id') != oid
+        or row.get('status') not in PROPOSAL_STATUSES
+        or row.get('root_cause_code') in (None,'NONE','IN_TRANSIT','CASH_DRAWER_SHORT','NEEDS_REVIEW')
+        or row.get('action_type') not in PROPOSAL_ACTIONS
+        or row.get('approval_allowed') is not True
+        or row.get('insufficient_data') is not False
+        or row.get('confidence_level') not in ('HIGH','MEDIUM')
+        or row.get('kpi_excluded') is not False
+        or type(row.get('action_amount_vnd')) is not int
+        or type(row.get('impacts_books')) is not bool
+        or type(row.get('is_customer_money')) is not bool):
+        return None
+    records = row.get('evidence')
+    if not isinstance(records,list): return None
+    refs = []
+    for e in records:
+        if not isinstance(e,dict) or type(e.get('source_found')) is not bool:
+            return None
+        if e.get('merchant_id') != mid or e.get('order_id') != oid:
+            return None
+        if not e['source_found']: continue
+        table,rid,ref = e.get('source_table'),e.get('record_id'),e.get('evidence_ref')
+        if (not isinstance(table,str) or not table or not isinstance(rid,str) or not rid
+            or ref != f'{table}:{rid}' or ref in refs): return None
+        refs.append(ref)
+    return sorted(refs) if refs else None
+
+
 def register(app, db_path, actor, scoped, detail, fail, base, snapshot=None):
     from api.exports import EvidenceExport, OrdersExport, pack_data, order_rows, csv_response, ORDER_FIELDS, PACK_FIELDS
     path=base+'/{merchant_id}/proposals'
@@ -133,7 +172,9 @@ def register(app, db_path, actor, scoped, detail, fail, base, snapshot=None):
         try: refs=json.loads(s['evidence_refs'])
         except (ValueError,TypeError): return None
         if not isinstance(refs,list) or not all(isinstance(x,str) for x in refs): return None
-        return pack_data(p,detail(p['merchant_id'],p['order_id']),refs,required)
+        row=detail(p['merchant_id'],p['order_id'])
+        if proposal_evidence_refs(row,p['merchant_id'],p['order_id']) != refs: return None
+        return pack_data(p,row,refs,required)
     def view(c,p,s,a,role,identity):
         aa=approvals(c,p); r=dict(p); confirmed=confirmation(c,p); assigned=assigned_owner(c,p,s,a,role)
         for k in ('impacts_books','is_customer_money','insufficient_data'): r[k]=bool(r[k])
@@ -160,10 +201,9 @@ def register(app, db_path, actor, scoped, detail, fail, base, snapshot=None):
         if body.intent not in ('RULE_ACTION','MARK_NO_ACTION') or (closure and body.investigation_id is not None) or body.finding_id is not None or (closure and body.reason not in CLOSURE_REASONS) or (not closure and body.reason is not None):
             fail(422,'VALIDATION_ERROR','Invalid proposal intent or reason')
         r=detail(mid,body.order_id)
-        if not r['approval_allowed'] or r['insufficient_data'] or r['confidence_level']=='LOW' or r['action_type'] not in ('CLAIM','REFUND','JOURNAL_CORRECTION','PREPARE_DISPUTE_EVIDENCE','REVIEW_CUSTOMER_RECEIVABLE','REVIEW_PROVIDER_HOLD','HOLD_AND_VERIFY'):
-            fail(409,'INSUFFICIENT_EVIDENCE','Action not eligible for proposal')
-        amount=r['action_amount_vnd']; books=r['impacts_books']; refs=sorted({e['evidence_ref'] for e in r['evidence'] if e['source_found']})
-        if type(amount)!=int or type(books)!=bool or not refs: fail(409,'INSUFFICIENT_EVIDENCE','Incomplete action evidence')
+        refs=proposal_evidence_refs(r,mid,body.order_id)
+        if refs is None: fail(409,'INSUFFICIENT_EVIDENCE','Action not eligible for proposal')
+        amount=r['action_amount_vnd']; books=r['impacts_books']
         with transaction(mid,a) as (c,role,identity):
             if c.execute("SELECT 1 FROM proposals WHERE merchant_id=? AND order_id=? AND status NOT IN ('REJECTED','CLOSED_NO_ACTION')",(mid,body.order_id)).fetchone(): fail(409,'INVALID_STATE','Proposal already exists')
             if body.investigation_id is not None:
@@ -222,9 +262,8 @@ def register(app, db_path, actor, scoped, detail, fail, base, snapshot=None):
                 closure=p['action_type']=='MARK_NO_ACTION'
                 if reason not in (CLOSURE_REASONS if closure else reasons): fail(422,'VALIDATION_ERROR','Select a supported revision reason')
                 r=detail(mid,p['order_id'])
-                refs_list=sorted({e['evidence_ref'] for e in r['evidence'] if e['source_found']})
-                if not r['approval_allowed'] or r['insufficient_data'] or r['confidence_level']=='LOW' or r['action_type'] not in ('CLAIM','REFUND','JOURNAL_CORRECTION','PREPARE_DISPUTE_EVIDENCE','REVIEW_CUSTOMER_RECEIVABLE','REVIEW_PROVIDER_HOLD','HOLD_AND_VERIFY') or type(r['action_amount_vnd'])!=int or type(r['impacts_books'])!=bool or not refs_list:
-                    fail(409,'INSUFFICIENT_EVIDENCE','Action not eligible for proposal')
+                refs_list=proposal_evidence_refs(r,mid,p['order_id'])
+                if refs_list is None: fail(409,'INSUFFICIENT_EVIDENCE','Action not eligible for proposal')
                 if p['reason']==reason: fail(409,'INVALID_STATE','Revision must change draft content')
                 next_version=version+1; source='MANUAL_CREATED'; author_identity=identity; author_user=a['user_id']; refs=json.dumps(refs_list); owner=r['default_owner']
                 c.execute('''UPDATE proposals SET action_type=?,title=?,amount_vnd=?,impacts_books=?,is_customer_money=?,confidence_level=?,reason=?,proposal_version=?,updated_at=? WHERE merchant_id=? AND proposal_id=?''',('MARK_NO_ACTION' if closure else r['action_type'],r['root_cause_code'],r['action_amount_vnd'],int(r['impacts_books']),int(bool(r['is_customer_money'])),r['confidence_level'],reason,next_version,now(),mid,pid))
