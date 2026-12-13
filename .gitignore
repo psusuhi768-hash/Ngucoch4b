@@ -18,3 +18,4 @@ data/
 database/app_state.sqlite
 database/app_state.sqlite-*
 database/app_state.sqlite.bak
+.env.niche_sessions.json
