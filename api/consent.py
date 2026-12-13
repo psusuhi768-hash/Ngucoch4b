@@ -156,6 +156,16 @@ def register(app,db_path,actor,scoped,snapshot,clean,fail,base,summary_keys,merc
                 r['linked_source_ids']=[x for x in ids if isinstance(x,str) and len(x)<=200 and all(ch.isascii() and (ch.isalnum() or ch in ':_./-') for ch in x)] if isinstance(ids,list) else []
                 if r['reason'] not in REASONS: r['reason']=None
                 r.update(finding_id=None,action_id=r['proposal_id'],decision_id=r['audit_id'],prompt_version=None,model_version=None)
+                # Investigation metadata is server-owned and linked only to the original proposal version.
+                iid=r['entity_id'] if r['entity_type']=='INVESTIGATION' else None
+                if r['proposal_id'] and r['proposal_version']==1:
+                    link=c.execute('SELECT investigation_id FROM proposal_investigations WHERE merchant_id=? AND proposal_id=?',(mid,r['proposal_id'])).fetchone()
+                    if link: iid=link['investigation_id']
+                if iid:
+                    inv=c.execute('SELECT payload_json FROM investigations WHERE merchant_id=? AND investigation_id=?',(mid,iid)).fetchone()
+                    if inv:
+                        data=json.loads(inv['payload_json'])
+                        r.update(investigation_id=iid,prompt_version=data['prompt_version'],model_version=data['model_version'])
                 if r['entity_type']=='CONSENT': r['consent_id']=r['entity_id']
                 out.append(r)
             return out

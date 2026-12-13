@@ -196,6 +196,8 @@ def create_app(db_path=APP_DB_PATH, session_path=SESSION_PATH, loader=load_evalu
     register(app,db_path,actor,scoped,detail,fail,BASE,snapshot)
     from api.consent import register as register_consent
     register_consent(app,db_path,actor,scoped,snapshot,clean,fail,BASE,SUMMARY_KEYS,MERCHANT_ONLY)
+    from api.investigations import register as register_investigations
+    register_investigations(app,db_path,actor,scoped,detail,fail,BASE)
     return app
 
 app=create_app()

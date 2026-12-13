@@ -54,6 +54,8 @@ def setup(db_path=APP_DB_PATH):
             for table in HISTORY:
                 for op in ('UPDATE','DELETE'):
                     c.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_{op.lower()} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'Immutable history'); END")
+            from api.investigations import install
+            install(c)
             for u,*_ in DEMO_USERS:
                 c.execute('INSERT OR IGNORE INTO demo_verified_identities VALUES (?,?)',(u,'DEMO-IDENTITY-'+u))
             # Explicit local demo assignments, not production operational roles.
@@ -136,6 +138,8 @@ def register(app, db_path, actor, scoped, detail, fail, base, snapshot=None):
         aa=approvals(c,p); r=dict(p); confirmed=confirmation(c,p); assigned=assigned_owner(c,p,s,a,role)
         for k in ('impacts_books','is_customer_money','insufficient_data'): r[k]=bool(r[k])
         r.update(finding_id=None,creation_source=s['creation_source'],default_owner=s['default_owner'],owner_confirmed=confirmed is not None,approval_levels=levels(p),linked_source_ids=json.loads(s['evidence_refs']),approvals=[{k:v for k,v in dict(x).items() if k not in ('identity_id','merchant_id')} for x in aa],can_approve_l1=eligible(c,p,s,aa,a,role,identity,1),can_approve_l2=eligible(c,p,s,aa,a,role,identity,2),can_export_evidence=approved_pack(c,p,s) is not None,can_record_execution=bool(assigned and confirmed and confirmed['user_id']==a['user_id'] and confirmed['identity_id']==identity and p['status']=='APPROVED'),can_confirm_owner=bool(assigned and not confirmed and p['status']=='APPROVED'))
+        link=c.execute('SELECT investigation_id FROM proposal_investigations WHERE merchant_id=? AND proposal_id=?',(p['merchant_id'],p['proposal_id'])).fetchone()
+        r['investigation_id']=link['investigation_id'] if link and p['proposal_version']==1 else None
         return r
     def audit(c,p,s,a,role,identity,event,old,reason=None):
         aid=uid('AUD'); aa={x['approval_level']:x for x in approvals(c,p)}
@@ -153,7 +157,7 @@ def register(app, db_path, actor, scoped, detail, fail, base, snapshot=None):
     @app.post(path,status_code=201)
     def create(body:Create,mid=Depends(scoped),a=Depends(actor)):
         closure=body.intent=='MARK_NO_ACTION'
-        if body.intent not in ('RULE_ACTION','MARK_NO_ACTION') or body.investigation_id is not None or body.finding_id is not None or (closure and body.reason not in CLOSURE_REASONS) or (not closure and body.reason is not None):
+        if body.intent not in ('RULE_ACTION','MARK_NO_ACTION') or (closure and body.investigation_id is not None) or body.finding_id is not None or (closure and body.reason not in CLOSURE_REASONS) or (not closure and body.reason is not None):
             fail(422,'VALIDATION_ERROR','Invalid proposal intent or reason')
         r=detail(mid,body.order_id)
         if not r['approval_allowed'] or r['insufficient_data'] or r['confidence_level']=='LOW' or r['action_type'] not in ('CLAIM','REFUND','JOURNAL_CORRECTION','PREPARE_DISPUTE_EVIDENCE','REVIEW_CUSTOMER_RECEIVABLE','REVIEW_PROVIDER_HOLD','HOLD_AND_VERIFY'):
@@ -162,9 +166,14 @@ def register(app, db_path, actor, scoped, detail, fail, base, snapshot=None):
         if type(amount)!=int or type(books)!=bool or not refs: fail(409,'INSUFFICIENT_EVIDENCE','Incomplete action evidence')
         with transaction(mid,a) as (c,role,identity):
             if c.execute("SELECT 1 FROM proposals WHERE merchant_id=? AND order_id=? AND status NOT IN ('REJECTED','CLOSED_NO_ACTION')",(mid,body.order_id)).fetchone(): fail(409,'INVALID_STATE','Proposal already exists')
+            if body.investigation_id is not None:
+                from api.investigations import proposal_link
+                proposal_link(c,mid,body.order_id,body.investigation_id,r,fail)
             pid=uid('PRP'); t=now()
             c.execute('''INSERT INTO proposals(proposal_id,merchant_id,order_id,action_type,title,explanation,amount_vnd,impacts_books,is_customer_money,confidence_level,created_by,created_at,updated_at,reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',(pid,mid,body.order_id,'MARK_NO_ACTION' if closure else r['action_type'],r['root_cause_code'],'Manual no-action proposal' if closure else 'System-generated rule action',amount,int(books),int(bool(r['is_customer_money'])),r['confidence_level'],a['user_id'],t,t,body.reason))
             c.execute('INSERT INTO proposal_version_security(proposal_id,merchant_id,proposal_version,creation_source,author_identity_id,evidence_refs,default_owner,author_user_id) VALUES (?,?,?,?,?,?,?,?)',(pid,mid,1,'MANUAL_CREATED' if closure else 'SYSTEM_GENERATED',identity if closure else None,json.dumps(refs),r['default_owner'],a['user_id'] if closure else None))
+            if body.investigation_id is not None:
+                c.execute('INSERT INTO proposal_investigations VALUES (?,?,?,?)',(pid,mid,body.order_id,body.investigation_id))
             p,s=load(c,mid,pid); audit(c,p,s,a,role,identity,'PROPOSAL_CREATED',None,body.reason); return view(c,p,s,a,role,identity)
     def change(mid,pid,body,a,approval=False):
         with transaction(mid,a) as (c,role,identity):
