@@ -119,8 +119,10 @@ def create_app(db_path=APP_DB_PATH, session_path=SESSION_PATH, loader=load_evalu
             user=conn.execute('SELECT user_id,display_name FROM users WHERE user_id=? AND is_active=1',(session['user_id'],)).fetchone()
             if user is None: fail(401,'UNAUTHENTICATED','Valid session required')
             memberships={r['merchant_id']:r['role'] for r in conn.execute('SELECT merchant_id,role FROM merchant_memberships WHERE user_id=? AND is_active=1',(user['user_id'],)) if r['role'] in ROLES}
+            from api.consent import rm_assigned
+            assigned=rm_assigned(conn,user['user_id'])
         finally: conn.close()
-        return dict(user_id=user['user_id'],display_name=user['display_name'],memberships=memberships,expires_at=session['expires_at'])
+        return dict(user_id=user['user_id'],display_name=user['display_name'],memberships=memberships,rm_merchants=assigned,expires_at=session['expires_at'])
     def scoped(merchant_id:str, request:Request, a=Depends(actor)):
         if merchant_id not in a['memberships']: fail(403,'FORBIDDEN','Access denied')
         # Reject conflicting attempts to override the path scope.
@@ -145,7 +147,7 @@ def create_app(db_path=APP_DB_PATH, session_path=SESSION_PATH, loader=load_evalu
     def health(): return {'status':'ok','contract_version':'2.0'}
     @app.get('/api/v1/me')
     def me(a=Depends(actor)):
-        roles=set(a['memberships'].values()); return dict(user_id=a['user_id'],display_name=a['display_name'],role=next(iter(roles)) if len(roles)==1 else None,merchants=names(a),expires_at=a['expires_at'])
+        roles=set(a['memberships'].values()); return dict(user_id=a['user_id'],display_name=a['display_name'],role='RM' if a['rm_merchants'] and not roles else next(iter(roles)) if len(roles)==1 else None,merchants=names(a),expires_at=a['expires_at'])
     @app.get(BASE)
     def merchants(a=Depends(actor)): return names(a)
     @app.get(BASE+'/{merchant_id}/summary')
@@ -180,6 +182,8 @@ def create_app(db_path=APP_DB_PATH, session_path=SESSION_PATH, loader=load_evalu
     def cash(mid=Depends(scoped)): return clean(snapshot(mid)[1]['cash_alerts'])
     from api.governance import register
     register(app,db_path,actor,scoped,detail,fail,BASE)
+    from api.consent import register as register_consent
+    register_consent(app,db_path,actor,scoped,snapshot,clean,fail,BASE,SUMMARY_KEYS,MERCHANT_ONLY)
     return app
 
 app=create_app()
