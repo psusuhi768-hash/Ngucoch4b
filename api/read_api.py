@@ -178,6 +178,8 @@ def create_app(db_path=APP_DB_PATH, session_path=SESSION_PATH, loader=load_evalu
     def evidence(order_id:str,mid=Depends(scoped)): return detail(mid,order_id)['evidence']
     @app.get(BASE+'/{merchant_id}/cash-alerts')
     def cash(mid=Depends(scoped)): return clean(snapshot(mid)[1]['cash_alerts'])
+    from api.governance import register
+    register(app,db_path,actor,scoped,detail,fail,BASE)
     return app
 
 app=create_app()

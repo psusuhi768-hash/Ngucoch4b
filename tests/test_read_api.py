@@ -65,4 +65,4 @@ def test_revoked_membership(env):
         conn.close()
 
 def test_no_write_or_execution(env):
-    assert env[0].post(M+'MCH-018/proposals',headers=h(),json={}).status_code==404
+    assert env[0].post(M+'MCH-018/execute-refund',headers=h(),json={}).status_code==404
