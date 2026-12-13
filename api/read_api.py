@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import RLock
 from numbers import Integral, Real
 import math
+import logging
 from fastapi import FastAPI, Depends, Request
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
@@ -30,6 +31,8 @@ ORDER_KEYS = '''merchant_id order_id channel as_of_date status expected_payout_d
 SUMMARY_KEYS = '''merchant_id as_of_date total_orders matched_orders match_rate_denominator exception_count unresolved_count manual_review_count in_transit_count cash_excluded_order_count expected_known_order_count actual_known_order_count in_transit_known_order_count exposure_known_order_count exposure_unknown_order_count customer_money_known_order_count cash_alert_count settlement_speed_sample_count match_rate_pct effective_fee_pct median_settlement_business_days expected_revenue_vnd actual_received_vnd in_transit_vnd positive_exposure_vnd negative_exposure_vnd net_exposure_vnd open_exposure_vnd customer_money_due_vnd total_deductions_vnd gross_successful_collection_vnd actual_payment_fee_vnd refund_vnd chargeback_vnd period_adjustment_vnd non_sales_credits_vnd owner_topup_vnd personal_transfer_vnd bank_interest_vnd bank_fee_signed_vnd unidentified_credit_vnd cash_shortage_vnd root_cause_counts ageing_buckets amount_basis unresolved_count_basis gross_collection_payment_count fee_evidence_payment_count fee_metric_basis'''.split()
 MERCHANT_ONLY = set('cash_alert_count cash_shortage_vnd period_adjustment_vnd non_sales_credits_vnd owner_topup_vnd personal_transfer_vnd bank_interest_vnd bank_fee_signed_vnd unidentified_credit_vnd'.split())
 ID_PATTERN = re.compile(r'^[A-Za-z0-9_:/.-]{1,128}$')
+TOKEN_PATTERN = re.compile(r'^[A-Za-z0-9_-]{32,128}$')
+SECURITY_LOG = logging.getLogger('niche.security')
 
 def safe_id(x):
     return x if isinstance(x,str) and ID_PATTERN.fullmatch(x) else None
@@ -108,18 +111,26 @@ def create_app(db_path=APP_DB_PATH, session_path=SESSION_PATH, loader=load_evalu
     async def unexpected(request,exc): return error_response(500,'INTERNAL_ERROR','Internal server error')
     @app.middleware('http')
     async def no_cache(request,call_next):
-        response=await call_next(request); response.headers['Cache-Control']='no-store'; return response
+        try:
+            response=await call_next(request)
+        except Exception:
+            response=error_response(500,'INTERNAL_ERROR','Internal server error')
+            SECURITY_LOG.error('Unhandled API error; request_id=%s',json.loads(response.body)['error']['request_id'])
+        response.headers['Cache-Control']='no-store'
+        return response
     def actor(request:Request):
-        header=request.headers.get('Authorization','')
-        if not header.startswith('Bearer '): fail(401,'UNAUTHENTICATED','Valid session required')
-        token=header[7:]
+        headers=request.headers.getlist('Authorization')
+        if len(headers)!=1 or not headers[0].startswith('Bearer '): fail(401,'UNAUTHENTICATED','Valid session required')
+        token=headers[0][7:]
+        if not TOKEN_PATTERN.fullmatch(token): fail(401,'UNAUTHENTICATED','Valid session required')
         try:
             sessions=json.loads(Path(session_path).read_text(encoding='utf-8'))
-            session=next((s for k,s in sessions.items() if secrets.compare_digest(k,token)),None)
-            if not session or len(token)<32: raise ValueError()
+            if not isinstance(sessions,dict): raise ValueError()
+            session=next((s for k,s in sessions.items() if TOKEN_PATTERN.fullmatch(k) and secrets.compare_digest(k,token)),None)
+            if not isinstance(session,dict) or not safe_id(session.get('user_id')): raise ValueError()
             expiry=datetime.fromisoformat(session['expires_at'])
             if expiry.tzinfo is None or expiry<=datetime.now(timezone.utc): raise ValueError()
-        except (OSError,ValueError,TypeError,KeyError): fail(401,'UNAUTHENTICATED','Valid session required')
+        except (OSError,ValueError,TypeError,KeyError,OverflowError): fail(401,'UNAUTHENTICATED','Valid session required')
         conn=get_connection(db_path)
         try:
             user=conn.execute('SELECT user_id,display_name FROM users WHERE user_id=? AND is_active=1',(session['user_id'],)).fetchone()

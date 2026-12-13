@@ -1,6 +1,8 @@
 """Build a merchant-scoped evidence projection. Not a complete PII service."""
 from numbers import Integral, Real
 import math
+import re
+from pandas.api.types import is_scalar
 import pandas as pd
 
 SOURCES = {
@@ -13,23 +15,28 @@ SOURCES = {
     'merchant_provider_contracts': ('contracts','contract_id',('effective_from','effective_to','percent_bps','fixed_fee_vnd','sla_business_days','cutoff_hour')),
     'cod_shipments': ('cod','shipment_id',('delivered_at','remitted_at','cod_amount_vnd','carrier_fee_vnd')),
     'ar_subledger': ('books','order_id',('updated_at','open_ar_vnd','bank_booked_vnd','cash_booked_vnd','fee_booked_vnd')),
-    'gl_journal': ('journal','journal_id',('posted_at','line_no','debit_vnd','credit_vnd')),
+    'gl_journal': ('journal','journal_id',('posted_at','line_no','account_code','debit_vnd','credit_vnd')),
 }
 FACTS = {'customer_payable_vnd','chargeback_amount_vnd','shortage_vnd','allocation_only','cash_booked_vnd','partial_capture_vnd','open_ar_vnd','bank_booked_vnd','candidate_amount_vnd','pending_net_vnd','revenue_511_vnd','fee_booked_vnd','liability_3387_vnd','delivered_at','promise_deliver_by'}
 
 
 def _value(field, value):
-    if value is None or pd.isna(value) or value == '':
+    if not is_scalar(value) or value is None or pd.isna(value) or value == '':
         return None
+    if field == 'account_code':
+        # Codes present in the BTC demo chart; unknown values are not guessed.
+        return value if isinstance(value,str) and value in {'111','112','131','511','641','642','6422','811','3331','3387'} else None
     if field == 'allocation_only':
-        return bool(value)
+        return value if isinstance(value,bool) else None
     if field.endswith('_vnd') or field in {'percent_bps','sla_business_days','cutoff_hour','line_no'}:
         if isinstance(value, Integral) and not isinstance(value, bool):
             return int(value)
-        if isinstance(value, Real) and math.isfinite(value) and value == int(value):
+        if isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value) and value == int(value):
             return int(value)
-        if isinstance(value, str) and value.lstrip('-').isdigit():
+        if isinstance(value, str) and re.fullmatch(r'-?[0-9]{1,19}',value):
             return int(value)
+        return None
+    if isinstance(value,(bool,Real)):
         return None
     t = pd.to_datetime(value, errors='coerce')
     return None if pd.isna(t) else t.isoformat()
