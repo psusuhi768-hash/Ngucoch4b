@@ -2,10 +2,12 @@
 Internal helpers only, not authentication or final API schemas.
 """
 from collections import Counter
+from decimal import Decimal, ROUND_HALF_UP
 from core.forecast import AS_OF_DATE
 from core.reporting_rules import business_ageing, cash_views, queue_rows
 from core.evaluate import evaluate_merchant, load_evaluation_inputs
 from core.reconcile import classify_bank_entries
+from core.financial_metrics import financial_metrics
 
 
 def _sum_known(values):
@@ -59,7 +61,7 @@ def summarize_orders(rows, anchor_ids=()):
     customer_due, due_n = _sum_known(r.get('customer_money_due_vnd') if not _review(r) else None for r in included)
     return dict(total_orders=len(rows), matched_orders=matched,
                 match_rate_denominator=len(eligible),
-                match_rate_pct=round(100*matched/len(eligible), 2) if eligible else None,
+                match_rate_pct=float((Decimal(100*matched)/Decimal(len(eligible))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)) if eligible else None,
                 exception_count=len(exceptions), unresolved_count=len(exceptions),
                 unresolved_count_basis='SOURCE_SNAPSHOT_NOT_PROPOSAL_STATUS',
                 manual_review_count=len(review), in_transit_count=len(transit),
@@ -100,9 +102,12 @@ def analyze_merchant(merchant_id, data=None, results=None):
     cash = cash_views(data['cash'], merchant_id)
     anchors = {r['order_id'] for r in cash['csv_anchors']}
     summary = summarize_orders(rows, anchors)
+    financial_summary, financial_channels = financial_metrics(merchant_id, data)
+    summary.update(financial_summary)
     channel_rows = []
     for channel in sorted(set(channels.values())):
         metrics = summarize_orders([r for r in rows if r['channel'] == channel], anchors)
+        metrics.update(financial_channels[channel])
         channel_rows.append(dict(merchant_id=merchant_id, channel=channel, as_of_date=AS_OF_DATE.isoformat(), **metrics))
     # Unknown positive credits may be sales candidates: not proven non-sales.
     bank = data['bank'].loc[data['bank']['merchant_id'].eq(merchant_id)].copy()
