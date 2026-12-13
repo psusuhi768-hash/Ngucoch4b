@@ -17,6 +17,7 @@ from core import data_loader
 from core.evaluate import load_evaluation_inputs, evaluate_merchant
 from core.analyze import analyze_merchant
 from core.evidence import SOURCES, FACTS, _value
+from api.privacy import load_buyer_displays
 
 BASE = '/api/v1/merchants'
 SESSION_PATH = Path(__file__).resolve().parents[1] / '.env.niche_sessions.json'
@@ -61,7 +62,7 @@ def evidence_view(e):
                 source_values=allowed(e['source_values'],fields) if e.get('source_values') else None,
                 source_lines=[allowed(v,fields) for v in e.get('source_lines',[])])
 
-def order_view(row,data,anchor_ids):
+def order_view(row,data,anchor_ids,buyer_displays=None):
     r={k:row.get(k) for k in ORDER_KEYS}
     code=r['root_cause_code']; action=ACTIONS.get(row.get('action_type'))
     if code=='IN_TRANSIT' and not r['insufficient_data']: action='NO_ACTION_WAIT'; r['approval_levels']=0
@@ -72,10 +73,13 @@ def order_view(row,data,anchor_ids):
     if r['insufficient_data']: action=None
     r['action_type']=action
     r['third_party_export_allowed']=False # no export service yet
-    r['buyer_display']=None # deliberately omit buyer data entirely in read slice
+    r['buyer_display']=(buyer_displays or {}).get(r['order_id']) # masked UI-only projection
     r['chargeback_response_deadline']=None
     r['finding_id']=None # stable persisted finding IDs not yet implemented
     ev=[evidence_view(e) for e in row.get('evidence',[])]; r['evidence']=[e for e in ev if e is not None]
+    # Scope describes the authorized order context, not proof of source existence.
+    for e in r['evidence']:
+        e.update(merchant_id=r['merchant_id'],order_id=r['order_id'])
     refs=[e['evidence_ref'] for e in r['evidence'] if e['source_found']]
     r['findings']=[dict(finding_id=None,root_cause_code=f.get('root_cause_code'),open_exposure_vnd=f.get('open_exposure_vnd'),action_amount_vnd=f.get('action_amount_vnd'),action_type=ACTIONS.get(f.get('action_type')) if r['approval_allowed'] else None,approval_allowed=bool(r['approval_allowed']),evidence_refs=refs) for f in row.get('findings',[])]
     r['secondary_signals']=[dict(signal_type=s.get('signal_type'),record_ids=[x for x in s.get('record_ids',[]) if safe_id(x)],open_exposure_vnd=None,approval_allowed=False) for s in row.get('secondary_signals',[])]
@@ -87,9 +91,11 @@ def order_view(row,data,anchor_ids):
         r[field]=next(iter(values)) if len(values)==1 else None
     return clean(r)
 
-def create_app(db_path=APP_DB_PATH, session_path=SESSION_PATH, loader=load_evaluation_inputs, merchants_loader=data_loader.load_merchants):
+def create_app(db_path=APP_DB_PATH, session_path=SESSION_PATH, loader=load_evaluation_inputs, merchants_loader=data_loader.load_merchants, buyer_loader=None):
     app=FastAPI(title='NICHE Read API',version='2.0',docs_url=None,redoc_url=None,openapi_url=None)
     lock=RLock(); cache={}; source=None
+    # Do not join real buyer records onto a custom/injected dataset.
+    display_loader=buyer_loader if buyer_loader is not None else (load_buyer_displays if loader is load_evaluation_inputs else lambda mid: {})
     def error_response(status,code,message):
         return JSONResponse(status_code=status,content={'error':{'code':code,'message':message,'request_id':secrets.token_hex(12)}},headers={'Cache-Control':'no-store'})
     @app.exception_handler(APIError)
@@ -140,7 +146,8 @@ def create_app(db_path=APP_DB_PATH, session_path=SESSION_PATH, loader=load_evalu
                 if data['orders'].empty: fail(404,'NOT_FOUND','Resource not found')
                 rows=evaluate_merchant(mid,data); report=analyze_merchant(mid,data,rows)
                 anchors={a['order_id'] for a in report['cash_csv_anchors']}
-                view=[order_view(r,data,anchors) for r in rows]
+                displays=display_loader(mid)
+                view=[order_view(r,data,anchors,displays) for r in rows]
                 cache[mid]=(view,report)
             return cache[mid]
     @app.get('/health')
