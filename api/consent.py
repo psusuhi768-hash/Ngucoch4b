@@ -16,7 +16,8 @@ SCOPES={'VERIFIED_REVENUE','CHANNEL_DIAGNOSTICS'}
 TERMS_VERSION='v1.0-2026-12'
 NOTICE='Verified-revenue eligibility is not a loan approval'
 RM_USER='USR-RM-001'
-REASONS={'Evidence needs verification','Incorrect proposed action','Additional review required','Rechecked source evidence','Consent withdrawn by Owner'}
+from api.governance import CLOSURE_REASONS
+REASONS=CLOSURE_REASONS|{'Evidence needs verification','Incorrect proposed action','Additional review required','Rechecked source evidence','Consent withdrawn by Owner'}
 
 class Grant(StrictBody):
     opt_in: StrictBool

@@ -1,5 +1,6 @@
 """Alpha proposal approval slice. Local synthetic identities only; no execution routes."""
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -23,13 +24,26 @@ CREATE TABLE IF NOT EXISTS proposal_version_security (
 CREATE TABLE IF NOT EXISTS approval_identity_history (
  approval_id TEXT PRIMARY KEY REFERENCES proposal_approvals(approval_id), identity_id TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS demo_owner_assignments (
+ merchant_id TEXT NOT NULL, owner_group TEXT NOT NULL, user_id TEXT NOT NULL,
+ is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+ PRIMARY KEY(merchant_id,owner_group), FOREIGN KEY(user_id,merchant_id) REFERENCES merchant_memberships(user_id,merchant_id)
+);
+CREATE TABLE IF NOT EXISTS owner_confirmations (
+ proposal_id TEXT NOT NULL, merchant_id TEXT NOT NULL, proposal_version INTEGER NOT NULL,
+ user_id TEXT NOT NULL, identity_id TEXT NOT NULL, confirmed_at TEXT NOT NULL,
+ PRIMARY KEY(proposal_id,proposal_version), FOREIGN KEY(proposal_id,merchant_id) REFERENCES proposals(proposal_id,merchant_id),
+ FOREIGN KEY(user_id,merchant_id) REFERENCES merchant_memberships(user_id,merchant_id)
+);
 CREATE TABLE IF NOT EXISTS approval_audit_context (
  audit_id TEXT PRIMARY KEY REFERENCES audit_logs(audit_id), actor_identity_id TEXT NOT NULL,
  approver_1_id TEXT, approver_2_id TEXT, approver_1_identity_id TEXT, approver_2_identity_id TEXT,
  rule_version TEXT NOT NULL
 );
 '''
-HISTORY = ('proposal_version_security','approval_identity_history','approval_audit_context')
+CLOSURE_REASONS = {'Reviewed and no external action needed', 'Resolution verified outside NICHE'}
+OWNER_GROUPS = ('carrier_ops','bank_recon','store_ops','marketplace_ops','merchant_finance','payment_ops')
+HISTORY = ('proposal_version_security','approval_identity_history','approval_audit_context','owner_confirmations')
 def setup(db_path=APP_DB_PATH):
     c=get_connection(db_path)
     try:
@@ -42,6 +56,10 @@ def setup(db_path=APP_DB_PATH):
                     c.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_{op.lower()} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'Immutable history'); END")
             for u,*_ in DEMO_USERS:
                 c.execute('INSERT OR IGNORE INTO demo_verified_identities VALUES (?,?)',(u,'DEMO-IDENTITY-'+u))
+            # Explicit local demo assignments, not production operational roles.
+            for mid,u in [('MCH-018','USR-002'),('MCH-011','USR-005')]:
+                for group in OWNER_GROUPS:
+                    c.execute('INSERT OR IGNORE INTO demo_owner_assignments(merchant_id,owner_group,user_id) VALUES (?,?,?)',(mid,group,u))
     finally: c.close()
 
 class StrictBody(BaseModel):
@@ -58,6 +76,10 @@ class Reason(Version):
     reason: str
 class Approve(Version):
     approval_level: StrictInt
+
+class Execution(Version):
+    external_ref: str
+    executed_at: str
 
 def now(): return datetime.now(timezone.utc).isoformat()
 def uid(prefix): return prefix+'-'+uuid4().hex
@@ -91,16 +113,20 @@ def register(app, db_path, actor, scoped, detail, fail, base):
     def approvals(c,p):
         return c.execute('''SELECT a.*,i.identity_id FROM proposal_approvals a LEFT JOIN approval_identity_history i ON i.approval_id=a.approval_id WHERE a.proposal_id=? AND a.merchant_id=? AND a.proposal_version=? ORDER BY approval_level''',(p['proposal_id'],p['merchant_id'],p['proposal_version'])).fetchall()
     def levels(p): return 2 if abs(p['amount_vnd'])>1000000 or p['impacts_books'] or (p['action_type']=='MARK_NO_ACTION' and p['is_customer_money']) else 1
-    def eligible(p,s,aa,a,role,identity,level):
+    def eligible(c,p,s,aa,a,role,identity,level):
         if p['insufficient_data'] or p['confidence_level']=='LOW' or p['status']!=f'PENDING_L{level}': return False
-        if s['creation_source']=='MANUAL_CREATED' and (p['created_by']==a['user_id'] or s['author_user_id']==a['user_id'] or s['author_identity_id']==identity): return False
+        if s['creation_source']=='MANUAL_CREATED' and (p['created_by']==a['user_id'] or c.execute('SELECT 1 FROM proposal_version_security WHERE proposal_id=? AND merchant_id=? AND (author_user_id=? OR author_identity_id=?)',(p['proposal_id'],p['merchant_id'],a['user_id'],identity)).fetchone()): return False
         if level==2:
             return role=='OWNER' and len(aa)==1 and aa[0]['approval_level']==1 and aa[0]['identity_id'] is not None and aa[0]['approver_id']!=a['user_id'] and aa[0]['identity_id']!=identity
         return role in ('OWNER','ACCOUNTANT') and not aa
+    def assigned_owner(c,p,s,a,role):
+        return role=='OWNER' and c.execute('SELECT 1 FROM demo_owner_assignments WHERE merchant_id=? AND owner_group=? AND user_id=? AND is_active=1',(p['merchant_id'],s['default_owner'],a['user_id'])).fetchone() is not None
+    def confirmation(c,p):
+        return c.execute('SELECT * FROM owner_confirmations WHERE merchant_id=? AND proposal_id=? AND proposal_version=?',(p['merchant_id'],p['proposal_id'],p['proposal_version'])).fetchone()
     def view(c,p,s,a,role,identity):
-        aa=approvals(c,p); r=dict(p)
+        aa=approvals(c,p); r=dict(p); confirmed=confirmation(c,p); assigned=assigned_owner(c,p,s,a,role)
         for k in ('impacts_books','is_customer_money','insufficient_data'): r[k]=bool(r[k])
-        r.update(finding_id=None,creation_source=s['creation_source'],default_owner=s['default_owner'],owner_confirmed=False,approval_levels=levels(p),linked_source_ids=json.loads(s['evidence_refs']),approvals=[{k:v for k,v in dict(x).items() if k not in ('identity_id','merchant_id')} for x in aa],can_approve_l1=eligible(p,s,aa,a,role,identity,1),can_approve_l2=eligible(p,s,aa,a,role,identity,2),can_export_evidence=False,can_record_execution=False)
+        r.update(finding_id=None,creation_source=s['creation_source'],default_owner=s['default_owner'],owner_confirmed=confirmed is not None,approval_levels=levels(p),linked_source_ids=json.loads(s['evidence_refs']),approvals=[{k:v for k,v in dict(x).items() if k not in ('identity_id','merchant_id')} for x in aa],can_approve_l1=eligible(c,p,s,aa,a,role,identity,1),can_approve_l2=eligible(c,p,s,aa,a,role,identity,2),can_export_evidence=False,can_record_execution=bool(assigned and confirmed and confirmed['user_id']==a['user_id'] and confirmed['identity_id']==identity and p['status']=='APPROVED'),can_confirm_owner=bool(assigned and not confirmed and p['status']=='APPROVED'))
         return r
     def audit(c,p,s,a,role,identity,event,old,reason=None):
         aid=uid('AUD'); aa={x['approval_level']:x for x in approvals(c,p)}
@@ -117,8 +143,9 @@ def register(app, db_path, actor, scoped, detail, fail, base):
         with transaction(mid,a) as (c,role,identity): return view(c,*load(c,mid,proposal_id),a,role,identity)
     @app.post(path,status_code=201)
     def create(body:Create,mid=Depends(scoped),a=Depends(actor)):
-        if body.intent!='RULE_ACTION' or body.reason is not None or body.investigation_id is not None or body.finding_id is not None:
-            fail(422,'VALIDATION_ERROR','Only unedited system proposals supported in this alpha slice')
+        closure=body.intent=='MARK_NO_ACTION'
+        if body.intent not in ('RULE_ACTION','MARK_NO_ACTION') or body.investigation_id is not None or body.finding_id is not None or (closure and body.reason not in CLOSURE_REASONS) or (not closure and body.reason is not None):
+            fail(422,'VALIDATION_ERROR','Invalid proposal intent or reason')
         r=detail(mid,body.order_id)
         if not r['approval_allowed'] or r['insufficient_data'] or r['confidence_level']=='LOW' or r['action_type'] not in ('CLAIM','REFUND','JOURNAL_CORRECTION','PREPARE_DISPUTE_EVIDENCE','REVIEW_CUSTOMER_RECEIVABLE','REVIEW_PROVIDER_HOLD','HOLD_AND_VERIFY'):
             fail(409,'INSUFFICIENT_EVIDENCE','Action not eligible for proposal')
@@ -127,9 +154,9 @@ def register(app, db_path, actor, scoped, detail, fail, base):
         with transaction(mid,a) as (c,role,identity):
             if c.execute("SELECT 1 FROM proposals WHERE merchant_id=? AND order_id=? AND status NOT IN ('REJECTED','CLOSED_NO_ACTION')",(mid,body.order_id)).fetchone(): fail(409,'INVALID_STATE','Proposal already exists')
             pid=uid('PRP'); t=now()
-            c.execute('''INSERT INTO proposals(proposal_id,merchant_id,order_id,action_type,title,explanation,amount_vnd,impacts_books,is_customer_money,confidence_level,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',(pid,mid,body.order_id,r['action_type'],r['root_cause_code'],'System-generated rule action',amount,int(books),int(bool(r['is_customer_money'])),r['confidence_level'],a['user_id'],t,t))
-            c.execute('INSERT INTO proposal_version_security(proposal_id,merchant_id,proposal_version,creation_source,author_identity_id,evidence_refs,default_owner) VALUES (?,?,?,?,?,?,?)',(pid,mid,1,'SYSTEM_GENERATED',None,json.dumps(refs),r['default_owner']))
-            p,s=load(c,mid,pid); audit(c,p,s,a,role,identity,'PROPOSAL_CREATED',None); return view(c,p,s,a,role,identity)
+            c.execute('''INSERT INTO proposals(proposal_id,merchant_id,order_id,action_type,title,explanation,amount_vnd,impacts_books,is_customer_money,confidence_level,created_by,created_at,updated_at,reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',(pid,mid,body.order_id,'MARK_NO_ACTION' if closure else r['action_type'],r['root_cause_code'],'Manual no-action proposal' if closure else 'System-generated rule action',amount,int(books),int(bool(r['is_customer_money'])),r['confidence_level'],a['user_id'],t,t,body.reason))
+            c.execute('INSERT INTO proposal_version_security(proposal_id,merchant_id,proposal_version,creation_source,author_identity_id,evidence_refs,default_owner,author_user_id) VALUES (?,?,?,?,?,?,?,?)',(pid,mid,1,'MANUAL_CREATED' if closure else 'SYSTEM_GENERATED',identity if closure else None,json.dumps(refs),r['default_owner'],a['user_id'] if closure else None))
+            p,s=load(c,mid,pid); audit(c,p,s,a,role,identity,'PROPOSAL_CREATED',None,body.reason); return view(c,p,s,a,role,identity)
     def change(mid,pid,body,a,approval=False):
         with transaction(mid,a) as (c,role,identity):
             p,s=load(c,mid,pid); old=p['status']
@@ -138,16 +165,17 @@ def register(app, db_path, actor, scoped, detail, fail, base):
                 lv=body.approval_level
                 if lv not in (1,2): fail(422,'VALIDATION_ERROR','Invalid approval level')
                 aa=approvals(c,p)
-                if not eligible(p,s,aa,a,role,identity,lv): fail(409,'APPROVAL_CONFLICT','Approval not permitted')
+                if not eligible(c,p,s,aa,a,role,identity,lv): fail(409,'APPROVAL_CONFLICT','Approval not permitted')
                 aid=uid('APR')
                 c.execute('''INSERT INTO proposal_approvals(approval_id,proposal_id,merchant_id,proposal_version,approval_level,approver_id,approver_role,approved_at) VALUES (?,?,?,?,?,?,?,?)''',(aid,pid,mid,p['proposal_version'],lv,a['user_id'],role,now()))
                 c.execute('INSERT INTO approval_identity_history VALUES (?,?)',(aid,identity))
                 target='PENDING_L2' if lv==1 and levels(p)==2 else ('CLOSED_NO_ACTION' if p['action_type']=='MARK_NO_ACTION' else 'APPROVED'); event='PROPOSAL_APPROVED_L'+str(lv)
             else:
                 if old!='PROPOSED' or p['insufficient_data'] or p['confidence_level']=='LOW': fail(409,'INVALID_STATE','Cannot submit proposal')
+                if p['action_type']=='MARK_NO_ACTION' and p['reason'] not in CLOSURE_REASONS: fail(409,'INVALID_STATE','Confirm closure reason in a new revision')
                 target='PENDING_L1'; event='PROPOSAL_SUBMITTED'
             c.execute('UPDATE proposals SET status=?,updated_at=? WHERE proposal_id=? AND merchant_id=?',(target,now(),pid,mid))
-            p,s=load(c,mid,pid); audit(c,p,s,a,role,identity,event,old); return view(c,p,s,a,role,identity)
+            p,s=load(c,mid,pid); audit(c,p,s,a,role,identity,event,old,p['reason'] if p['action_type']=='MARK_NO_ACTION' else None); return view(c,p,s,a,role,identity)
     @app.post(path+'/{proposal_id}/submit')
     def submit(proposal_id:str,body:Version,mid=Depends(scoped),a=Depends(actor)): return change(mid,proposal_id,body,a)
     @app.post(path+'/{proposal_id}/approvals')
@@ -158,13 +186,14 @@ def register(app, db_path, actor, scoped, detail, fail, base):
     reasons={'Evidence needs verification','Incorrect proposed action','Additional review required','Rechecked source evidence'}
     def lifecycle(mid,pid,body,a,operation):
         reason=body.reason.strip()
-        if reason not in reasons: fail(422,'VALIDATION_ERROR','Select a supported review reason')
+        if reason not in reasons|CLOSURE_REASONS: fail(422,'VALIDATION_ERROR','Select a supported review reason')
         with transaction(mid,a) as (c,role,identity):
             p,s=load(c,mid,pid); old=p['status']; version=p['proposal_version']
             if body.expected_version!=version: fail(409,'VERSION_CONFLICT','Reload proposal')
             if operation in ('reject','return-for-revision'):
+                if reason not in reasons: fail(422,'VALIDATION_ERROR','Select a supported review reason')
                 lv=1 if old=='PENDING_L1' else 2 if old=='PENDING_L2' else 0
-                if not lv or not eligible(p,s,approvals(c,p),a,role,identity,lv):
+                if not lv or not eligible(c,p,s,approvals(c,p),a,role,identity,lv):
                     fail(409,'INVALID_STATE','Review decision not permitted')
                 target='REJECTED' if operation=='reject' else 'PROPOSED'
                 next_version=version if operation=='reject' else version+1
@@ -172,13 +201,15 @@ def register(app, db_path, actor, scoped, detail, fail, base):
                 c.execute('UPDATE proposals SET status=?,proposal_version=?,reason=?,updated_at=? WHERE merchant_id=? AND proposal_id=?',(target,next_version,reason,now(),mid,pid))
             else:
                 if old!='PROPOSED': fail(409,'INVALID_STATE','Only draft proposals can be revised')
+                closure=p['action_type']=='MARK_NO_ACTION'
+                if reason not in (CLOSURE_REASONS if closure else reasons): fail(422,'VALIDATION_ERROR','Select a supported revision reason')
                 r=detail(mid,p['order_id'])
                 refs_list=sorted({e['evidence_ref'] for e in r['evidence'] if e['source_found']})
                 if not r['approval_allowed'] or r['insufficient_data'] or r['confidence_level']=='LOW' or r['action_type'] not in ('CLAIM','REFUND','JOURNAL_CORRECTION','PREPARE_DISPUTE_EVIDENCE','REVIEW_CUSTOMER_RECEIVABLE','REVIEW_PROVIDER_HOLD','HOLD_AND_VERIFY') or type(r['action_amount_vnd'])!=int or type(r['impacts_books'])!=bool or not refs_list:
                     fail(409,'INSUFFICIENT_EVIDENCE','Action not eligible for proposal')
                 if p['reason']==reason: fail(409,'INVALID_STATE','Revision must change draft content')
                 next_version=version+1; source='MANUAL_CREATED'; author_identity=identity; author_user=a['user_id']; refs=json.dumps(refs_list); owner=r['default_owner']
-                c.execute('''UPDATE proposals SET action_type=?,title=?,amount_vnd=?,impacts_books=?,is_customer_money=?,confidence_level=?,reason=?,proposal_version=?,updated_at=? WHERE merchant_id=? AND proposal_id=?''',(r['action_type'],r['root_cause_code'],r['action_amount_vnd'],int(r['impacts_books']),int(bool(r['is_customer_money'])),r['confidence_level'],reason,next_version,now(),mid,pid))
+                c.execute('''UPDATE proposals SET action_type=?,title=?,amount_vnd=?,impacts_books=?,is_customer_money=?,confidence_level=?,reason=?,proposal_version=?,updated_at=? WHERE merchant_id=? AND proposal_id=?''',('MARK_NO_ACTION' if closure else r['action_type'],r['root_cause_code'],r['action_amount_vnd'],int(r['impacts_books']),int(bool(r['is_customer_money'])),r['confidence_level'],reason,next_version,now(),mid,pid))
             if next_version!=version:
                 c.execute('INSERT INTO proposal_version_security(proposal_id,merchant_id,proposal_version,creation_source,author_identity_id,evidence_refs,default_owner,author_user_id) VALUES (?,?,?,?,?,?,?,?)',(pid,mid,next_version,source,author_identity,refs,owner,author_user))
             p,s=load(c,mid,pid)
@@ -190,6 +221,38 @@ def register(app, db_path, actor, scoped, detail, fail, base):
     def return_for_revision(proposal_id:str,body:Reason,mid=Depends(scoped),a=Depends(actor)): return lifecycle(mid,proposal_id,body,a,'return-for-revision')
     @app.post(path+'/{proposal_id}/revise')
     def revise(proposal_id:str,body:Reason,mid=Depends(scoped),a=Depends(actor)): return lifecycle(mid,proposal_id,body,a,'revise')
+
+    @app.post(path+'/{proposal_id}/confirm-owner')
+    def confirm_owner(proposal_id:str,body:Version,mid=Depends(scoped),a=Depends(actor)):
+        with transaction(mid,a) as (c,role,identity):
+            p,s=load(c,mid,proposal_id)
+            if body.expected_version!=p['proposal_version']: fail(409,'VERSION_CONFLICT','Reload proposal')
+            if not assigned_owner(c,p,s,a,role): fail(403,'FORBIDDEN','Assigned operational owner required')
+            if p['status']!='APPROVED' or p['action_type']=='MARK_NO_ACTION' or confirmation(c,p): fail(409,'INVALID_STATE','Owner confirmation not permitted')
+            c.execute('INSERT INTO owner_confirmations VALUES (?,?,?,?,?,?)',(proposal_id,mid,p['proposal_version'],a['user_id'],identity,now()))
+            audit(c,p,s,a,role,identity,'DEFAULT_OWNER_CONFIRMED',p['status'])
+            return view(c,p,s,a,role,identity)
+
+    @app.post(path+'/{proposal_id}/manual-execution')
+    def record_execution(proposal_id:str,body:Execution,mid=Depends(scoped),a=Depends(actor)):
+        # Alpha accepts opaque external record UUIDs only; no buyer/account numbers or free text.
+        if not re.fullmatch(r'EXT-[0-9a-fA-F]{32}',body.external_ref): fail(422,'VALIDATION_ERROR','Use an opaque external record reference')
+        reference='EXT-'+body.external_ref[4:].lower()
+        try:
+            executed=datetime.fromisoformat(body.executed_at)
+            if executed.tzinfo is None or executed>datetime.now(timezone.utc): raise ValueError()
+        except (ValueError,TypeError): fail(422,'VALIDATION_ERROR','Invalid execution timestamp')
+        with transaction(mid,a) as (c,role,identity):
+            p,s=load(c,mid,proposal_id)
+            if body.expected_version!=p['proposal_version']: fail(409,'VERSION_CONFLICT','Reload proposal')
+            if not assigned_owner(c,p,s,a,role): fail(403,'FORBIDDEN','Assigned operational owner required')
+            confirmed=confirmation(c,p)
+            if p['status']!='APPROVED' or not confirmed or confirmed['user_id']!=a['user_id'] or confirmed['identity_id']!=identity or executed<datetime.fromisoformat(confirmed['confirmed_at']): fail(409,'INVALID_STATE','Confirmed owner and approved proposal required')
+            if c.execute('SELECT 1 FROM proposals WHERE merchant_id=? AND external_ref=?',(mid,reference)).fetchone(): fail(409,'INVALID_STATE','External reference already recorded')
+            c.execute('UPDATE proposals SET status=?,executed_by=?,executed_at=?,external_ref=?,updated_at=? WHERE merchant_id=? AND proposal_id=?',('EXECUTED',a['user_id'],executed.isoformat(),reference,now(),mid,proposal_id))
+            p,s=load(c,mid,proposal_id)
+            audit(c,p,s,a,role,identity,'MANUAL_EXECUTION_RECORDED','APPROVED')
+            return view(c,p,s,a,role,identity)
 
 if __name__=='__main__':
     setup()
