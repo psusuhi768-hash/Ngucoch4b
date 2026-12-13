@@ -84,7 +84,8 @@ class Execution(Version):
 def now(): return datetime.now(timezone.utc).isoformat()
 def uid(prefix): return prefix+'-'+uuid4().hex
 
-def register(app, db_path, actor, scoped, detail, fail, base):
+def register(app, db_path, actor, scoped, detail, fail, base, snapshot=None):
+    from api.exports import EvidenceExport, OrdersExport, pack_data, order_rows, csv_response, ORDER_FIELDS, PACK_FIELDS
     path=base+'/{merchant_id}/proposals'
     @contextmanager
     def transaction(mid,a):
@@ -123,10 +124,18 @@ def register(app, db_path, actor, scoped, detail, fail, base):
         return role=='OWNER' and c.execute('SELECT 1 FROM demo_owner_assignments WHERE merchant_id=? AND owner_group=? AND user_id=? AND is_active=1',(p['merchant_id'],s['default_owner'],a['user_id'])).fetchone() is not None
     def confirmation(c,p):
         return c.execute('SELECT * FROM owner_confirmations WHERE merchant_id=? AND proposal_id=? AND proposal_version=?',(p['merchant_id'],p['proposal_id'],p['proposal_version'])).fetchone()
+    def approved_pack(c,p,s):
+        aa=approvals(c,p); required=levels(p)
+        if p['status']!='APPROVED' or len(aa)!=required or [x['approval_level'] for x in aa]!=list(range(1,required+1)) or any(not x['identity_id'] for x in aa) or len({x['identity_id'] for x in aa})!=required or len({x['approver_id'] for x in aa})!=required:
+            return None
+        try: refs=json.loads(s['evidence_refs'])
+        except (ValueError,TypeError): return None
+        if not isinstance(refs,list) or not all(isinstance(x,str) for x in refs): return None
+        return pack_data(p,detail(p['merchant_id'],p['order_id']),refs,required)
     def view(c,p,s,a,role,identity):
         aa=approvals(c,p); r=dict(p); confirmed=confirmation(c,p); assigned=assigned_owner(c,p,s,a,role)
         for k in ('impacts_books','is_customer_money','insufficient_data'): r[k]=bool(r[k])
-        r.update(finding_id=None,creation_source=s['creation_source'],default_owner=s['default_owner'],owner_confirmed=confirmed is not None,approval_levels=levels(p),linked_source_ids=json.loads(s['evidence_refs']),approvals=[{k:v for k,v in dict(x).items() if k not in ('identity_id','merchant_id')} for x in aa],can_approve_l1=eligible(c,p,s,aa,a,role,identity,1),can_approve_l2=eligible(c,p,s,aa,a,role,identity,2),can_export_evidence=False,can_record_execution=bool(assigned and confirmed and confirmed['user_id']==a['user_id'] and confirmed['identity_id']==identity and p['status']=='APPROVED'),can_confirm_owner=bool(assigned and not confirmed and p['status']=='APPROVED'))
+        r.update(finding_id=None,creation_source=s['creation_source'],default_owner=s['default_owner'],owner_confirmed=confirmed is not None,approval_levels=levels(p),linked_source_ids=json.loads(s['evidence_refs']),approvals=[{k:v for k,v in dict(x).items() if k not in ('identity_id','merchant_id')} for x in aa],can_approve_l1=eligible(c,p,s,aa,a,role,identity,1),can_approve_l2=eligible(c,p,s,aa,a,role,identity,2),can_export_evidence=approved_pack(c,p,s) is not None,can_record_execution=bool(assigned and confirmed and confirmed['user_id']==a['user_id'] and confirmed['identity_id']==identity and p['status']=='APPROVED'),can_confirm_owner=bool(assigned and not confirmed and p['status']=='APPROVED'))
         return r
     def audit(c,p,s,a,role,identity,event,old,reason=None):
         aid=uid('AUD'); aa={x['approval_level']:x for x in approvals(c,p)}
@@ -253,6 +262,35 @@ def register(app, db_path, actor, scoped, detail, fail, base):
             p,s=load(c,mid,proposal_id)
             audit(c,p,s,a,role,identity,'MANUAL_EXECUTION_RECORDED','APPROVED')
             return view(c,p,s,a,role,identity)
+
+    @app.post(path+'/{proposal_id}/evidence-pack')
+    def export_evidence(proposal_id:str,body:EvidenceExport,mid=Depends(scoped),a=Depends(actor)):
+        with transaction(mid,a) as (c,role,identity):
+            p,s=load(c,mid,proposal_id)
+            if body.expected_version!=p['proposal_version']: fail(409,'VERSION_CONFLICT','Reload proposal')
+            pack=approved_pack(c,p,s)
+            if pack is None: fail(409,'INVALID_STATE','Approved proposal with verified evidence required')
+            response=pack if body.format=='json' else csv_response([{**pack,**e} for e in pack['evidence']],PACK_FIELDS+['source_table','record_id','evidence_ref','source_found','source_record_count','facts','source_values','source_lines'],'niche-evidence.csv')
+            audit(c,p,s,a,role,identity,'EXPORT_EVIDENCE_PACK',p['status'])
+            return response
+    if snapshot is not None:
+        @app.post(base+'/{merchant_id}/exports/orders')
+        def export_orders(body:OrdersExport,mid=Depends(scoped),a=Depends(actor)):
+            rows,report=snapshot(mid)
+            with transaction(mid,a) as (c,role,identity):
+                try: projected=order_rows(mid,rows,report)
+                except ValueError: fail(409,'INSUFFICIENT_EVIDENCE','Invalid cash or order projection')
+                response=csv_response(projected,ORDER_FIELDS,'niche-orders.csv')
+                def log(event,kind,eid,refs):
+                    aid=uid('AUD')
+                    c.execute('INSERT INTO audit_logs(audit_id,merchant_id,actor_id,actor_role,event_type,entity_type,entity_id,linked_source_ids,created_at) VALUES (?,?,?,?,?,?,?,?,?)',(aid,mid,a['user_id'],role,event,kind,eid,json.dumps(refs),now()))
+                    c.execute('INSERT INTO approval_audit_context VALUES (?,?,?,?,?,?,?)',(aid,identity,None,None,None,None,'BA-1.2'))
+                log('EXPORT_ORDERS','MERCHANT',mid,[])
+                for anchor in report['cash_csv_anchors']:
+                    parent=anchor['parent_finding_id']
+                    if not c.execute("SELECT 1 FROM audit_logs WHERE merchant_id=? AND event_type='CASH_ANCHOR_ALLOCATED' AND entity_id=?",(mid,parent)).fetchone():
+                        log('CASH_ANCHOR_ALLOCATED','CASH_FINDING',parent,[parent,anchor['order_id']])
+                return response
 
 if __name__=='__main__':
     setup()

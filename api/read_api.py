@@ -188,7 +188,7 @@ def create_app(db_path=APP_DB_PATH, session_path=SESSION_PATH, loader=load_evalu
     @app.get(BASE+'/{merchant_id}/cash-alerts')
     def cash(mid=Depends(scoped)): return clean(snapshot(mid)[1]['cash_alerts'])
     from api.governance import register
-    register(app,db_path,actor,scoped,detail,fail,BASE)
+    register(app,db_path,actor,scoped,detail,fail,BASE,snapshot)
     from api.consent import register as register_consent
     register_consent(app,db_path,actor,scoped,snapshot,clean,fail,BASE,SUMMARY_KEYS,MERCHANT_ONLY)
     return app
