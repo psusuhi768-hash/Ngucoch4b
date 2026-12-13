@@ -163,6 +163,11 @@ def create_app(db_path=APP_DB_PATH, session_path=SESSION_PATH, loader=load_evalu
     @app.get(BASE+'/{merchant_id}/channels')
     def channels(mid=Depends(scoped)):
         return clean([{k:r.get(k) for k in [*filter(lambda k:k not in MERCHANT_ONLY,SUMMARY_KEYS),'channel']} for r in snapshot(mid)[1]['channels']])
+    @app.get(BASE+'/{merchant_id}/channel-recommendations')
+    def recommendations(mid=Depends(scoped)):
+        from core.channel_recommendations import channel_recommendations
+        rows, report = snapshot(mid)
+        return clean(channel_recommendations(mid, report, rows))
     def filter_rows(rows,channel,root_cause_code):
         return [r for r in rows if (channel is None or r['channel']==channel) and (root_cause_code is None or r['root_cause_code']==root_cause_code)]
     @app.get(BASE+'/{merchant_id}/orders')
