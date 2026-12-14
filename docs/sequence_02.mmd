@@ -1,0 +1,27 @@
+sequenceDiagram
+    autonumber
+    participant U as Merchant user
+    participant H as Streamlit host
+    participant A as FastAPI
+    participant I as AI Investigator
+    participant L as LLM (gated)
+    participant S as Application DB
+    Note over U,S: 01  Collect authoritative evidence
+    U->>H: Investigate selected order
+    H->>A: GET order + evidence
+    A-->>H: Scoped facts + verified evidence_refs
+    H->>I: Order + canonical evidence, omit buyer_display
+    Note over U,S: Typed allowlist, source_found, exact scope and citation checks, no token, raw prompt, arbitrary PII.
+    Note over U,S: 02  Explain without changing engine decision
+    I->>I: Typed fields, action/status consistency
+    Note over U,S: Current Alpha: model disabled. Deterministic Vietnamese explanation, insufficient evidence blocks actionable draft.
+    I->>L: Optional future sanitized request only after security gate
+    L-->>I: Structured candidate, validate or fallback
+    I-->>H: Engine facts + safe explanation / draft
+    H-->>U: Show evidence, confidence and proposed action
+    Note over U,S: 03  Save optional investigation (implemented backend)
+    H->>A: POST order/investigations {}
+    A->>S: Validate engine + save deterministic history and audit atomically
+    S-->>A: Commit or rollback
+    A-->>H: 201 investigation_id, cited_ids, FALLBACK
+    Note over U,S: No raw LLM prose persisted, no automatic proposal or execution. Frontend persistence integration to verify.

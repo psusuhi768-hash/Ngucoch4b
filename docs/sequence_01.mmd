@@ -1,0 +1,27 @@
+sequenceDiagram
+    autonumber
+    participant U as Merchant user
+    participant UI as PO HTML / UI
+    participant H as Streamlit host
+    participant A as FastAPI
+    participant E as Rule Engine
+    participant D as BTC SQLite
+    Note over U,D: 01  Establish authorized context
+    U->>UI: Choose session / merchant
+    UI->>H: Event + context_version
+    H->>A: GET /me + /merchants (Bearer)
+    A-->>H: Authorized grants or 401/403
+    Note over U,D: Reject stale event, clear protected state on context change. Mock preview is explicit, never automatic fallback.
+    Note over U,D: 02  Build scoped merchant snapshot
+    H->>A: GET summary / channels / orders / queues
+    A->>E: Authorize, scope, evaluate on cache miss
+    E->>D: Read source records (read-only)
+    D-->>E: Contracts / payments / settlement / bank / books
+    E-->>A: Forecast + reconcile + evaluate + analyze
+    A-->>H: Scoped KPIs, queues and masked display
+    H-->>UI: Bind live fields, preserve null and coverage
+    Note over U,D: 03  Read evidence & recommendations
+    UI->>H: Select order / channel analysis
+    H->>A: GET order, evidence / channel-recommendations
+    A-->>H: Expected net, dates, exposure, citations, conditional KEEP
+    H-->>UI: Show G1-G3, G4 watchlist, separate Cash banner

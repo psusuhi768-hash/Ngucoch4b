@@ -1,0 +1,29 @@
+sequenceDiagram
+    autonumber
+    participant O as Merchant Owner
+    participant H as App / Data Client
+    participant A as FastAPI / Auth
+    participant S as Application DB
+    participant R as RM user
+    participant E as Rule Engine
+    Note over O,E: 01  Explicit opt-in
+    O->>H: Review terms, opt in, scope and expiry
+    H->>A: POST merchant/consents (Bearer)
+    A->>S: Owner check, persist GRANTED + audit
+    A-->>H: 201 Consent object
+    Note over O,E: 02  RM diagnostics
+    R->>H: Select assigned merchant and scope
+    H->>A: GET /rm/merchants/{id}/diagnostics?scope=...
+    A->>S: Check RM assignment and effective consent
+    Note over O,E: Missing, expired or withdrawn consent: HTTP 403 CONSENT_REQUIRED, do not release protected diagnostics.
+    A->>E: Read scoped aggregate snapshot only if permitted
+    E-->>A: Summary / channel diagnostics
+    A-->>H: Scoped aggregates, financing_eligible=false
+    Note over O,E: 03  Withdraw consent
+    O->>H: Withdraw consent
+    H->>A: POST consents/{consent_id}/withdraw
+    A->>S: Persist WITHDRAWN + audit atomically
+    A-->>H: 200 WITHDRAWN
+    R->>H: Request diagnostics again
+    H->>A: GET diagnostics
+    A-->>H: 403 CONSENT_REQUIRED, clear denied context

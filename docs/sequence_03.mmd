@@ -1,0 +1,29 @@
+sequenceDiagram
+    autonumber
+    participant M as Maker / L1
+    participant H as App / Data Client
+    participant G as Governance API
+    participant S as Application DB
+    participant C as Owner (L2 / assigned)
+    participant X as External system
+    Note over M,X: 01  Create and submit
+    M->>H: Review and propose
+    H->>G: POST proposals (order_id, intent) / submit
+    G->>S: Validate engine evidence, write proposal + audit
+    G-->>H: PROPOSED v1 / PENDING_L1
+    M->>H: Approve L1 (eligible actor)
+    H->>G: POST approvals {expected_version, approval_level:1}
+    G-->>H: APPROVED or PENDING_L2, server capability flags
+    Note over M,X: 02  Independent L2 when required
+    Note over M,X: If no eligible Owner: status PENDING_L2, display PENDING_SECOND_APPROVER, no export or execution.
+    C->>H: Use independent authenticated session
+    H->>G: POST approvals {expected_version, approval_level:2}
+    G->>S: Check user + verified identity + version, audit
+    G-->>H: APPROVED or CLOSED_NO_ACTION, 409 on conflict
+    Note over M,X: Reject / return / revise are server transitions. Return and revise each increment version, old approvals do not count.
+    Note over M,X: 03  Approved financial proposal only
+    H->>G: POST evidence-pack (version, format) / confirm-owner
+    G-->>H: Verified export / owner confirmation, audit committed
+    C->>X: Assigned Owner acts outside NICHE (demo simulation)
+    H->>G: Assigned Owner records manual-execution + actual reference
+    G-->>H: EXECUTED record, no financial execution API
