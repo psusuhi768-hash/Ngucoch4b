@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900"><defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#52657c"/></marker></defs>
+<rect x="0" y="0" width="1600" height="900" rx="0" fill="#f7fafc" stroke="#f7fafc" stroke-width="0"/>
+<text x="40" y="45" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#0e7490" font-weight="700" text-anchor="start">NICHE  /  SOLUTION ARCHITECTURE</text>
+<text x="40" y="90" font-family="DejaVu Sans, sans-serif" font-size="35" fill="#12263a" font-weight="700" text-anchor="start">Revenue assurance, with human control</text>
+<text x="40" y="120" font-family="DejaVu Sans, sans-serif" font-size="17" fill="#52657c" font-weight="400" text-anchor="start">Alpha baseline  •  Backend 2c69a74  •  API specification v2.1  •  14 Dec 2026</text>
+<text x="40" y="166" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#52657c" font-weight="700" text-anchor="start">01  USERS</text>
+<text x="264" y="166" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#52657c" font-weight="700" text-anchor="start">02  DEV 2 · APP &amp; AI</text>
+<text x="690" y="166" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#52657c" font-weight="700" text-anchor="start">03  DEV 1 · BACKEND</text>
+<text x="1212" y="166" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#52657c" font-weight="700" text-anchor="start">04  DATA &amp; STATE</text>
+<rect x="40" y="190" width="185" height="126" rx="10" fill="#ffffff" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="40" y="190" width="5" height="126" rx="2" fill="#64748b" stroke="#64748b" stroke-width="0"/>
+<text x="58" y="220" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">Merchant</text>
+<text x="58" y="248" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Accountant</text>
+<text x="58" y="273" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Owner / Checker</text>
+<rect x="40" y="337" width="185" height="101" rx="10" fill="#ffffff" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="40" y="337" width="5" height="101" rx="2" fill="#64748b" stroke="#64748b" stroke-width="0"/>
+<text x="58" y="367" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">Bank RM</text>
+<text x="58" y="395" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Consent-scoped</text>
+<rect x="264" y="188" width="380" height="524" rx="14" fill="#edf6fb" stroke="#c0dce9" stroke-width="1.5"/>
+<rect x="282" y="206" width="344" height="110" rx="10" fill="#ffffff" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="282" y="206" width="5" height="110" rx="2" fill="#0e7490" stroke="#0e7490" stroke-width="0"/>
+<text x="300" y="236" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">PO interface</text>
+<text x="300" y="264" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">HTML / JS custom component</text>
+<text x="300" y="289" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Streamlit browser host</text>
+<rect x="282" y="340" width="344" height="118" rx="10" fill="#ffffff" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="282" y="340" width="5" height="118" rx="2" fill="#0e7490" stroke="#0e7490" stroke-width="0"/>
+<text x="300" y="370" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">Python app &amp; Data Client</text>
+<text x="300" y="398" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Event / context validation</text>
+<text x="300" y="423" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Bearer token held server-side</text>
+<rect x="282" y="484" width="344" height="205" rx="10" fill="#ffffff" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="282" y="484" width="5" height="205" rx="2" fill="#7c3aed" stroke="#7c3aed" stroke-width="0"/>
+<text x="300" y="514" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">AI Investigator</text>
+<text x="300" y="542" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Typed PII allowlist + evidence</text>
+<text x="300" y="567" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Prompt / output validation</text>
+<text x="300" y="592" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Deterministic fallback</text>
+<text x="300" y="617" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Propose-only; no execution</text>
+<rect x="690" y="188" width="482" height="524" rx="14" fill="#edf7f4" stroke="#bfded2" stroke-width="1.5"/>
+<rect x="710" y="206" width="442" height="111" rx="10" fill="#ffffff" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="710" y="206" width="5" height="111" rx="2" fill="#0f766e" stroke="#0f766e" stroke-width="0"/>
+<text x="728" y="236" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">FastAPI · /api/v1</text>
+<text x="728" y="264" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Session / role / merchant scope</text>
+<text x="728" y="289" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Safe projections + error handling</text>
+<rect x="710" y="342" width="442" height="146" rx="10" fill="#ffffff" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="710" y="342" width="5" height="146" rx="2" fill="#0f766e" stroke="#0f766e" stroke-width="0"/>
+<text x="728" y="372" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">Deterministic Rule Engine</text>
+<text x="728" y="400" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Loader → Forecast → Reconcile → Evaluate</text>
+<text x="728" y="425" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Analyze, evidence, cash &amp; ageing</text>
+<text x="728" y="450" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Channel recommendation / known coverage</text>
+<rect x="710" y="512" width="442" height="178" rx="10" fill="#ffffff" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="710" y="512" width="5" height="178" rx="2" fill="#0f766e" stroke="#0f766e" stroke-width="0"/>
+<text x="728" y="542" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">Governance services</text>
+<text x="728" y="570" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Proposal version + independent L1/L2</text>
+<text x="728" y="595" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">US-06 · Consent / RM · Audit</text>
+<text x="728" y="620" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Investigation / export / manual record</text>
+<text x="728" y="645" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Transactional checks; no payment writes</text>
+<rect x="1212" y="206" width="348" height="116" rx="10" fill="#ffffff" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="1212" y="206" width="5" height="116" rx="2" fill="#64748b" stroke="#64748b" stroke-width="0"/>
+<text x="1230" y="236" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">Local demo sessions</text>
+<text x="1230" y="264" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Opaque token + demo identity</text>
+<text x="1230" y="289" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Local credentials; API rechecks grants</text>
+<rect x="1212" y="342" width="348" height="146" rx="10" fill="#ffffff" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="1212" y="342" width="5" height="146" rx="2" fill="#64748b" stroke="#64748b" stroke-width="0"/>
+<text x="1230" y="372" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">BTC SQLite · READ ONLY</text>
+<text x="1230" y="400" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Orders, payments, settlements</text>
+<text x="1230" y="425" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Bank, contracts, GL / AR, cash</text>
+<text x="1230" y="450" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Fixed snapshot: 02 Dec 2026</text>
+<rect x="1212" y="512" width="348" height="178" rx="10" fill="#ffffff" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="1212" y="512" width="5" height="178" rx="2" fill="#64748b" stroke="#64748b" stroke-width="0"/>
+<text x="1230" y="542" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">Application SQLite · R/W</text>
+<text x="1230" y="570" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Users, memberships, proposals</text>
+<text x="1230" y="595" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Approvals, consent, audit</text>
+<text x="1230" y="620" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Investigations + proposal linkage</text>
+<text x="1230" y="645" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Separate from BTC source</text>
+<path d="M225 251 H282" stroke="#52657c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M225 387 H244 V280 H282" stroke="#52657c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M454 316 V340" stroke="#52657c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M454 458 V484" stroke="#52657c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M626 398 H667 V262 H710" stroke="#52657c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M931 317 V342" stroke="#52657c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1152 258 H1212" stroke="#52657c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1152 415 H1212" stroke="#52657c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1152 600 H1212" stroke="#52657c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M710 289 H700 V600 H710" stroke="#52657c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M931 512 V488" stroke="#52657c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="264" y="739" width="380" height="104" rx="10" fill="#f5f1fb" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="264" y="739" width="5" height="104" rx="2" fill="#7c3aed" stroke="#7c3aed" stroke-width="0"/>
+<text x="282" y="769" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">Optional LLM API</text>
+<text x="282" y="797" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Disabled pending security gates</text>
+<path d="M454 689 V739" stroke="#64748b" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="8 6"/>
+<rect x="690" y="739" width="870" height="104" rx="10" fill="#fff8eb" stroke="#d0dae5" stroke-width="1.5"/>
+<rect x="690" y="739" width="5" height="104" rx="2" fill="#b45309" stroke="#b45309" stroke-width="0"/>
+<text x="708" y="769" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#152c43" font-weight="700" text-anchor="start">Outside NICHE · manual or simulated activity</text>
+<text x="708" y="797" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#475569" font-weight="400" text-anchor="start">Human handles claim / refund / ledger in external systems; NICHE records the reference only.</text>
+<text x="40" y="478" font-family="DejaVu Sans, sans-serif" font-size="17" fill="#475569" font-weight="400" text-anchor="start">Authorization is</text>
+<text x="40" y="501" font-family="DejaVu Sans, sans-serif" font-size="17" fill="#475569" font-weight="400" text-anchor="start">enforced by API,</text>
+<text x="40" y="524" font-family="DejaVu Sans, sans-serif" font-size="17" fill="#475569" font-weight="400" text-anchor="start">not browser roles.</text>
+<text x="40" y="574" font-family="DejaVu Sans, sans-serif" font-size="17" fill="#0e7490" font-weight="700" text-anchor="start">Current boundary</text>
+<text x="40" y="603" font-family="DejaVu Sans, sans-serif" font-size="15" fill="#475569" font-weight="400" text-anchor="start">Backend tested;</text>
+<text x="40" y="626" font-family="DejaVu Sans, sans-serif" font-size="15" fill="#475569" font-weight="400" text-anchor="start">UI write binding,</text>
+<text x="40" y="649" font-family="DejaVu Sans, sans-serif" font-size="15" fill="#475569" font-weight="400" text-anchor="start">browser E2E and</text>
+<text x="40" y="672" font-family="DejaVu Sans, sans-serif" font-size="15" fill="#475569" font-weight="400" text-anchor="start">joint UAT pending.</text>
+<text x="40" y="877" font-family="DejaVu Sans, sans-serif" font-size="15" fill="#52657c" font-weight="400" text-anchor="start">Solid arrows: architectural request / data dependencies. Dashed: optional model path, not enabled. No financial execution endpoint.</text>
+</svg>
