@@ -21,3 +21,5 @@ database/app_state.sqlite.bak
 .env.niche_sessions.json
 
 database/*.bak
+
+.env
