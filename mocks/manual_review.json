@@ -1,0 +1,1072 @@
+[
+  {
+    "merchant_id": "MCH-011",
+    "items": [
+      {
+        "merchant_id": "MCH-011",
+        "order_id": "ORD-02360",
+        "channel": "SHOPEE",
+        "as_of_date": "2026-12-02",
+        "status": "NEEDS_REVIEW",
+        "expected_payout_date": "2026-12-04",
+        "grace_deadline": "2026-12-07",
+        "root_cause_code": null,
+        "default_owner": null,
+        "review_reason": "Rule not yet implemented or evidence incomplete",
+        "confidence_reason": "Rule not yet implemented or evidence incomplete",
+        "ageing_bucket": null,
+        "customer_paid_vnd": 161000,
+        "contractual_fee_vnd": 2415,
+        "expected_net_vnd": 221500,
+        "actual_received_vnd": null,
+        "difference_vnd": null,
+        "open_exposure_vnd": null,
+        "customer_money_due_vnd": 0,
+        "action_amount_vnd": null,
+        "overdue_days": null,
+        "approval_levels": null,
+        "is_exception": null,
+        "confidence_level": "LOW",
+        "insufficient_data": true,
+        "is_customer_money": false,
+        "impacts_books": false,
+        "approval_allowed": false,
+        "claim_allowed": false,
+        "kpi_excluded": false,
+        "priority": "MEDIUM",
+        "exposure_aggregation": "UNRESOLVED",
+        "queue_group": "MANUAL_REVIEW_LOW_CONFIDENCE",
+        "action_type": null,
+        "third_party_export_allowed": false,
+        "buyer_display": null,
+        "chargeback_response_deadline": null,
+        "finding_id": null,
+        "evidence": [
+          {
+            "source_table": "sales_orders",
+            "record_id": "ORD-02360",
+            "evidence_ref": "sales_orders:ORD-02360",
+            "facts": {
+              "customer_payable_vnd": 161000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "order_time": "2026-12-02T08:47:32+07:00",
+              "customer_payable_vnd": 161000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "payments",
+            "record_id": "PAY-002357",
+            "evidence_ref": "payments:PAY-002357",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "initiated_at": "2026-12-02T08:47:32+07:00",
+              "completed_at": "2026-12-02T08:48:32+07:00",
+              "amount_vnd": 161000,
+              "fee_vnd": 19500,
+              "net_vnd": 221500
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "merchant_provider_contracts",
+            "record_id": "CTR-0128",
+            "evidence_ref": "merchant_provider_contracts:CTR-0128",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "effective_from": "2026-01-01T00:00:00",
+              "effective_to": null,
+              "percent_bps": 0,
+              "fixed_fee_vnd": 0,
+              "sla_business_days": 2,
+              "cutoff_hour": 17
+            },
+            "source_lines": []
+          }
+        ],
+        "findings": [],
+        "secondary_signals": [],
+        "missing_or_ambiguous_evidence": [],
+        "payment_method": "ESCROW",
+        "provider": "SHOPEE"
+      }
+    ]
+  },
+  {
+    "merchant_id": "MCH-018",
+    "items": [
+      {
+        "merchant_id": "MCH-018",
+        "order_id": "ORD-00022",
+        "channel": "POS",
+        "as_of_date": "2026-12-02",
+        "status": "NEEDS_REVIEW",
+        "expected_payout_date": "2026-09-01",
+        "grace_deadline": "2026-09-03",
+        "root_cause_code": null,
+        "default_owner": null,
+        "review_reason": "Rule not yet implemented or evidence incomplete",
+        "confidence_reason": "Rule not yet implemented or evidence incomplete",
+        "ageing_bucket": null,
+        "customer_paid_vnd": 77000,
+        "contractual_fee_vnd": 0,
+        "expected_net_vnd": 77000,
+        "actual_received_vnd": null,
+        "difference_vnd": null,
+        "open_exposure_vnd": null,
+        "customer_money_due_vnd": 0,
+        "action_amount_vnd": null,
+        "overdue_days": null,
+        "approval_levels": null,
+        "is_exception": null,
+        "confidence_level": "LOW",
+        "insufficient_data": true,
+        "is_customer_money": false,
+        "impacts_books": false,
+        "approval_allowed": false,
+        "claim_allowed": false,
+        "kpi_excluded": false,
+        "priority": "MEDIUM",
+        "exposure_aggregation": "UNRESOLVED",
+        "queue_group": "MANUAL_REVIEW_LOW_CONFIDENCE",
+        "action_type": null,
+        "third_party_export_allowed": false,
+        "buyer_display": null,
+        "chargeback_response_deadline": null,
+        "finding_id": null,
+        "evidence": [
+          {
+            "source_table": "sales_orders",
+            "record_id": "ORD-00022",
+            "evidence_ref": "sales_orders:ORD-00022",
+            "facts": {
+              "customer_payable_vnd": 77000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "order_time": "2026-09-01T16:18:56+07:00",
+              "customer_payable_vnd": 77000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "payments",
+            "record_id": "PAY-000021",
+            "evidence_ref": "payments:PAY-000021",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "initiated_at": "2026-09-01T16:18:56+07:00",
+              "completed_at": "2026-09-01T16:19:56+07:00",
+              "amount_vnd": 77000,
+              "fee_vnd": 0,
+              "net_vnd": 77000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "merchant_provider_contracts",
+            "record_id": "CTR-0200",
+            "evidence_ref": "merchant_provider_contracts:CTR-0200",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "effective_from": "2026-01-01T00:00:00",
+              "effective_to": null,
+              "percent_bps": 0,
+              "fixed_fee_vnd": 0,
+              "sla_business_days": 0,
+              "cutoff_hour": 24
+            },
+            "source_lines": []
+          }
+        ],
+        "findings": [],
+        "secondary_signals": [],
+        "missing_or_ambiguous_evidence": [],
+        "payment_method": "CASH",
+        "provider": "CASH"
+      },
+      {
+        "merchant_id": "MCH-018",
+        "order_id": "ORD-00085",
+        "channel": "WEB",
+        "as_of_date": "2026-12-02",
+        "status": "NEEDS_REVIEW",
+        "expected_payout_date": null,
+        "grace_deadline": null,
+        "root_cause_code": "FALSE_PAYMENT_SUCCESS",
+        "default_owner": "payment_ops",
+        "review_reason": "Failed provider payment conflicts with OMS and books; verify bank receipt before action",
+        "confidence_reason": "Failed provider payment conflicts with OMS and books; verify bank receipt before action",
+        "ageing_bucket": null,
+        "customer_paid_vnd": 0,
+        "contractual_fee_vnd": null,
+        "expected_net_vnd": null,
+        "actual_received_vnd": null,
+        "difference_vnd": null,
+        "open_exposure_vnd": null,
+        "customer_money_due_vnd": 0,
+        "action_amount_vnd": null,
+        "overdue_days": null,
+        "approval_levels": null,
+        "is_exception": true,
+        "confidence_level": "LOW",
+        "insufficient_data": true,
+        "is_customer_money": false,
+        "impacts_books": false,
+        "approval_allowed": false,
+        "claim_allowed": false,
+        "kpi_excluded": false,
+        "priority": "MEDIUM",
+        "exposure_aggregation": "UNRESOLVED",
+        "queue_group": "MANUAL_REVIEW_LOW_CONFIDENCE",
+        "action_type": null,
+        "third_party_export_allowed": false,
+        "buyer_display": null,
+        "chargeback_response_deadline": null,
+        "finding_id": null,
+        "evidence": [
+          {
+            "source_table": "sales_orders",
+            "record_id": "ORD-00085",
+            "evidence_ref": "sales_orders:ORD-00085",
+            "facts": {
+              "customer_payable_vnd": 263000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "order_time": "2026-09-04T10:06:57+07:00",
+              "customer_payable_vnd": 263000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "payments",
+            "record_id": "PAY-000082",
+            "evidence_ref": "payments:PAY-000082",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "initiated_at": "2026-09-04T10:06:57+07:00",
+              "completed_at": null,
+              "amount_vnd": 263000,
+              "fee_vnd": 0,
+              "net_vnd": 0
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "ar_subledger",
+            "record_id": "ORD-00085",
+            "evidence_ref": "ar_subledger:ORD-00085",
+            "facts": {
+              "bank_booked_vnd": 263000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "updated_at": "2026-09-04T10:36:57+07:00",
+              "open_ar_vnd": 0,
+              "bank_booked_vnd": 263000,
+              "cash_booked_vnd": 0,
+              "fee_booked_vnd": 0
+            },
+            "source_lines": []
+          }
+        ],
+        "findings": [
+          {
+            "finding_id": null,
+            "root_cause_code": "FALSE_PAYMENT_SUCCESS",
+            "open_exposure_vnd": null,
+            "action_amount_vnd": null,
+            "action_type": null,
+            "approval_allowed": false,
+            "evidence_refs": [
+              "sales_orders:ORD-00085",
+              "payments:PAY-000082",
+              "ar_subledger:ORD-00085"
+            ]
+          }
+        ],
+        "secondary_signals": [],
+        "missing_or_ambiguous_evidence": [],
+        "payment_method": "QR_GATEWAY",
+        "provider": "VNPAY"
+      },
+      {
+        "merchant_id": "MCH-018",
+        "order_id": "ORD-00589",
+        "channel": "POS",
+        "as_of_date": "2026-12-02",
+        "status": "NEEDS_REVIEW",
+        "expected_payout_date": "2026-09-21",
+        "grace_deadline": "2026-09-22",
+        "root_cause_code": null,
+        "default_owner": null,
+        "review_reason": "Rule not yet implemented or evidence incomplete",
+        "confidence_reason": "Rule not yet implemented or evidence incomplete",
+        "ageing_bucket": null,
+        "customer_paid_vnd": 328000,
+        "contractual_fee_vnd": 0,
+        "expected_net_vnd": 328000,
+        "actual_received_vnd": null,
+        "difference_vnd": null,
+        "open_exposure_vnd": null,
+        "customer_money_due_vnd": 0,
+        "action_amount_vnd": null,
+        "overdue_days": null,
+        "approval_levels": null,
+        "is_exception": null,
+        "confidence_level": "LOW",
+        "insufficient_data": true,
+        "is_customer_money": false,
+        "impacts_books": false,
+        "approval_allowed": false,
+        "claim_allowed": false,
+        "kpi_excluded": false,
+        "priority": "MEDIUM",
+        "exposure_aggregation": "UNRESOLVED",
+        "queue_group": "MANUAL_REVIEW_LOW_CONFIDENCE",
+        "action_type": null,
+        "third_party_export_allowed": false,
+        "buyer_display": null,
+        "chargeback_response_deadline": null,
+        "finding_id": null,
+        "evidence": [
+          {
+            "source_table": "sales_orders",
+            "record_id": "ORD-00589",
+            "evidence_ref": "sales_orders:ORD-00589",
+            "facts": {
+              "customer_payable_vnd": 328000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "order_time": "2026-09-21T19:43:55+07:00",
+              "customer_payable_vnd": 328000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "payments",
+            "record_id": "PAY-000586",
+            "evidence_ref": "payments:PAY-000586",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "initiated_at": "2026-09-21T19:43:55+07:00",
+              "completed_at": "2026-09-21T19:44:55+07:00",
+              "amount_vnd": 328000,
+              "fee_vnd": 0,
+              "net_vnd": 328000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "merchant_provider_contracts",
+            "record_id": "CTR-0200",
+            "evidence_ref": "merchant_provider_contracts:CTR-0200",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "effective_from": "2026-01-01T00:00:00",
+              "effective_to": null,
+              "percent_bps": 0,
+              "fixed_fee_vnd": 0,
+              "sla_business_days": 0,
+              "cutoff_hour": 24
+            },
+            "source_lines": []
+          }
+        ],
+        "findings": [],
+        "secondary_signals": [],
+        "missing_or_ambiguous_evidence": [],
+        "payment_method": "CASH",
+        "provider": "CASH"
+      },
+      {
+        "merchant_id": "MCH-018",
+        "order_id": "ORD-00732",
+        "channel": "POS",
+        "as_of_date": "2026-12-02",
+        "status": "NEEDS_REVIEW",
+        "expected_payout_date": "2026-09-28",
+        "grace_deadline": "2026-09-29",
+        "root_cause_code": null,
+        "default_owner": null,
+        "review_reason": "Rule not yet implemented or evidence incomplete",
+        "confidence_reason": "Rule not yet implemented or evidence incomplete",
+        "ageing_bucket": null,
+        "customer_paid_vnd": 217000,
+        "contractual_fee_vnd": 0,
+        "expected_net_vnd": 217000,
+        "actual_received_vnd": null,
+        "difference_vnd": null,
+        "open_exposure_vnd": null,
+        "customer_money_due_vnd": 0,
+        "action_amount_vnd": null,
+        "overdue_days": null,
+        "approval_levels": null,
+        "is_exception": null,
+        "confidence_level": "LOW",
+        "insufficient_data": true,
+        "is_customer_money": false,
+        "impacts_books": false,
+        "approval_allowed": false,
+        "claim_allowed": false,
+        "kpi_excluded": false,
+        "priority": "MEDIUM",
+        "exposure_aggregation": "UNRESOLVED",
+        "queue_group": "MANUAL_REVIEW_LOW_CONFIDENCE",
+        "action_type": null,
+        "third_party_export_allowed": false,
+        "buyer_display": null,
+        "chargeback_response_deadline": null,
+        "finding_id": null,
+        "evidence": [
+          {
+            "source_table": "sales_orders",
+            "record_id": "ORD-00732",
+            "evidence_ref": "sales_orders:ORD-00732",
+            "facts": {
+              "customer_payable_vnd": 217000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "order_time": "2026-09-27T14:07:55+07:00",
+              "customer_payable_vnd": 217000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "payments",
+            "record_id": "PAY-000730",
+            "evidence_ref": "payments:PAY-000730",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "initiated_at": "2026-09-27T14:07:55+07:00",
+              "completed_at": "2026-09-27T14:08:55+07:00",
+              "amount_vnd": 217000,
+              "fee_vnd": 0,
+              "net_vnd": 217000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "merchant_provider_contracts",
+            "record_id": "CTR-0200",
+            "evidence_ref": "merchant_provider_contracts:CTR-0200",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "effective_from": "2026-01-01T00:00:00",
+              "effective_to": null,
+              "percent_bps": 0,
+              "fixed_fee_vnd": 0,
+              "sla_business_days": 0,
+              "cutoff_hour": 24
+            },
+            "source_lines": []
+          }
+        ],
+        "findings": [],
+        "secondary_signals": [],
+        "missing_or_ambiguous_evidence": [],
+        "payment_method": "CASH",
+        "provider": "CASH"
+      },
+      {
+        "merchant_id": "MCH-018",
+        "order_id": "ORD-00829",
+        "channel": "POS",
+        "as_of_date": "2026-12-02",
+        "status": "NEEDS_REVIEW",
+        "expected_payout_date": "2026-10-01",
+        "grace_deadline": "2026-10-02",
+        "root_cause_code": null,
+        "default_owner": null,
+        "review_reason": "Rule not yet implemented or evidence incomplete",
+        "confidence_reason": "Rule not yet implemented or evidence incomplete",
+        "ageing_bucket": null,
+        "customer_paid_vnd": 180000,
+        "contractual_fee_vnd": 0,
+        "expected_net_vnd": 180000,
+        "actual_received_vnd": null,
+        "difference_vnd": null,
+        "open_exposure_vnd": null,
+        "customer_money_due_vnd": 0,
+        "action_amount_vnd": null,
+        "overdue_days": null,
+        "approval_levels": null,
+        "is_exception": null,
+        "confidence_level": "LOW",
+        "insufficient_data": true,
+        "is_customer_money": false,
+        "impacts_books": false,
+        "approval_allowed": false,
+        "claim_allowed": false,
+        "kpi_excluded": false,
+        "priority": "MEDIUM",
+        "exposure_aggregation": "UNRESOLVED",
+        "queue_group": "MANUAL_REVIEW_LOW_CONFIDENCE",
+        "action_type": null,
+        "third_party_export_allowed": false,
+        "buyer_display": null,
+        "chargeback_response_deadline": null,
+        "finding_id": null,
+        "evidence": [
+          {
+            "source_table": "sales_orders",
+            "record_id": "ORD-00829",
+            "evidence_ref": "sales_orders:ORD-00829",
+            "facts": {
+              "customer_payable_vnd": 180000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "order_time": "2026-10-01T12:00:07+07:00",
+              "customer_payable_vnd": 180000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "payments",
+            "record_id": "PAY-000827",
+            "evidence_ref": "payments:PAY-000827",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "initiated_at": "2026-10-01T12:00:07+07:00",
+              "completed_at": "2026-10-01T12:01:07+07:00",
+              "amount_vnd": 180000,
+              "fee_vnd": 0,
+              "net_vnd": 180000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "merchant_provider_contracts",
+            "record_id": "CTR-0200",
+            "evidence_ref": "merchant_provider_contracts:CTR-0200",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "effective_from": "2026-01-01T00:00:00",
+              "effective_to": null,
+              "percent_bps": 0,
+              "fixed_fee_vnd": 0,
+              "sla_business_days": 0,
+              "cutoff_hour": 24
+            },
+            "source_lines": []
+          }
+        ],
+        "findings": [],
+        "secondary_signals": [],
+        "missing_or_ambiguous_evidence": [],
+        "payment_method": "CASH",
+        "provider": "CASH"
+      },
+      {
+        "merchant_id": "MCH-018",
+        "order_id": "ORD-00878",
+        "channel": "POS",
+        "as_of_date": "2026-12-02",
+        "status": "NEEDS_REVIEW",
+        "expected_payout_date": "2026-10-02",
+        "grace_deadline": "2026-10-05",
+        "root_cause_code": null,
+        "default_owner": null,
+        "review_reason": "Rule not yet implemented or evidence incomplete",
+        "confidence_reason": "Rule not yet implemented or evidence incomplete",
+        "ageing_bucket": null,
+        "customer_paid_vnd": 111000,
+        "contractual_fee_vnd": 0,
+        "expected_net_vnd": 111000,
+        "actual_received_vnd": null,
+        "difference_vnd": null,
+        "open_exposure_vnd": null,
+        "customer_money_due_vnd": 0,
+        "action_amount_vnd": null,
+        "overdue_days": null,
+        "approval_levels": null,
+        "is_exception": null,
+        "confidence_level": "LOW",
+        "insufficient_data": true,
+        "is_customer_money": false,
+        "impacts_books": false,
+        "approval_allowed": false,
+        "claim_allowed": false,
+        "kpi_excluded": false,
+        "priority": "MEDIUM",
+        "exposure_aggregation": "UNRESOLVED",
+        "queue_group": "MANUAL_REVIEW_LOW_CONFIDENCE",
+        "action_type": null,
+        "third_party_export_allowed": false,
+        "buyer_display": null,
+        "chargeback_response_deadline": null,
+        "finding_id": null,
+        "evidence": [
+          {
+            "source_table": "sales_orders",
+            "record_id": "ORD-00878",
+            "evidence_ref": "sales_orders:ORD-00878",
+            "facts": {
+              "customer_payable_vnd": 111000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "order_time": "2026-10-02T15:30:09+07:00",
+              "customer_payable_vnd": 111000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "payments",
+            "record_id": "PAY-000878",
+            "evidence_ref": "payments:PAY-000878",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "initiated_at": "2026-10-02T15:30:09+07:00",
+              "completed_at": "2026-10-02T15:31:09+07:00",
+              "amount_vnd": 111000,
+              "fee_vnd": 0,
+              "net_vnd": 111000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "merchant_provider_contracts",
+            "record_id": "CTR-0200",
+            "evidence_ref": "merchant_provider_contracts:CTR-0200",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "effective_from": "2026-01-01T00:00:00",
+              "effective_to": null,
+              "percent_bps": 0,
+              "fixed_fee_vnd": 0,
+              "sla_business_days": 0,
+              "cutoff_hour": 24
+            },
+            "source_lines": []
+          }
+        ],
+        "findings": [],
+        "secondary_signals": [],
+        "missing_or_ambiguous_evidence": [],
+        "payment_method": "CASH",
+        "provider": "CASH"
+      },
+      {
+        "merchant_id": "MCH-018",
+        "order_id": "ORD-01413",
+        "channel": "POS",
+        "as_of_date": "2026-12-02",
+        "status": "NEEDS_REVIEW",
+        "expected_payout_date": "2026-10-22",
+        "grace_deadline": "2026-10-23",
+        "root_cause_code": null,
+        "default_owner": null,
+        "review_reason": "Rule not yet implemented or evidence incomplete",
+        "confidence_reason": "Rule not yet implemented or evidence incomplete",
+        "ageing_bucket": null,
+        "customer_paid_vnd": 115000,
+        "contractual_fee_vnd": 0,
+        "expected_net_vnd": 115000,
+        "actual_received_vnd": null,
+        "difference_vnd": null,
+        "open_exposure_vnd": null,
+        "customer_money_due_vnd": 0,
+        "action_amount_vnd": null,
+        "overdue_days": null,
+        "approval_levels": null,
+        "is_exception": null,
+        "confidence_level": "LOW",
+        "insufficient_data": true,
+        "is_customer_money": false,
+        "impacts_books": false,
+        "approval_allowed": false,
+        "claim_allowed": false,
+        "kpi_excluded": false,
+        "priority": "MEDIUM",
+        "exposure_aggregation": "UNRESOLVED",
+        "queue_group": "MANUAL_REVIEW_LOW_CONFIDENCE",
+        "action_type": null,
+        "third_party_export_allowed": false,
+        "buyer_display": null,
+        "chargeback_response_deadline": null,
+        "finding_id": null,
+        "evidence": [
+          {
+            "source_table": "sales_orders",
+            "record_id": "ORD-01413",
+            "evidence_ref": "sales_orders:ORD-01413",
+            "facts": {
+              "customer_payable_vnd": 115000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "order_time": "2026-10-22T13:19:49+07:00",
+              "customer_payable_vnd": 115000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "payments",
+            "record_id": "PAY-001415",
+            "evidence_ref": "payments:PAY-001415",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "initiated_at": "2026-10-22T13:19:49+07:00",
+              "completed_at": "2026-10-22T13:20:49+07:00",
+              "amount_vnd": 115000,
+              "fee_vnd": 0,
+              "net_vnd": 115000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "merchant_provider_contracts",
+            "record_id": "CTR-0200",
+            "evidence_ref": "merchant_provider_contracts:CTR-0200",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "effective_from": "2026-01-01T00:00:00",
+              "effective_to": null,
+              "percent_bps": 0,
+              "fixed_fee_vnd": 0,
+              "sla_business_days": 0,
+              "cutoff_hour": 24
+            },
+            "source_lines": []
+          }
+        ],
+        "findings": [],
+        "secondary_signals": [],
+        "missing_or_ambiguous_evidence": [],
+        "payment_method": "CASH",
+        "provider": "CASH"
+      },
+      {
+        "merchant_id": "MCH-018",
+        "order_id": "ORD-01660",
+        "channel": "POS",
+        "as_of_date": "2026-12-02",
+        "status": "NEEDS_REVIEW",
+        "expected_payout_date": "2026-11-02",
+        "grace_deadline": "2026-11-03",
+        "root_cause_code": null,
+        "default_owner": null,
+        "review_reason": "Rule not yet implemented or evidence incomplete",
+        "confidence_reason": "Rule not yet implemented or evidence incomplete",
+        "ageing_bucket": null,
+        "customer_paid_vnd": 90000,
+        "contractual_fee_vnd": 0,
+        "expected_net_vnd": 90000,
+        "actual_received_vnd": null,
+        "difference_vnd": null,
+        "open_exposure_vnd": null,
+        "customer_money_due_vnd": 0,
+        "action_amount_vnd": null,
+        "overdue_days": null,
+        "approval_levels": null,
+        "is_exception": null,
+        "confidence_level": "LOW",
+        "insufficient_data": true,
+        "is_customer_money": false,
+        "impacts_books": false,
+        "approval_allowed": false,
+        "claim_allowed": false,
+        "kpi_excluded": false,
+        "priority": "MEDIUM",
+        "exposure_aggregation": "UNRESOLVED",
+        "queue_group": "MANUAL_REVIEW_LOW_CONFIDENCE",
+        "action_type": null,
+        "third_party_export_allowed": false,
+        "buyer_display": null,
+        "chargeback_response_deadline": null,
+        "finding_id": null,
+        "evidence": [
+          {
+            "source_table": "sales_orders",
+            "record_id": "ORD-01660",
+            "evidence_ref": "sales_orders:ORD-01660",
+            "facts": {
+              "customer_payable_vnd": 90000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "order_time": "2026-10-31T18:12:06+07:00",
+              "customer_payable_vnd": 90000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "payments",
+            "record_id": "PAY-001660",
+            "evidence_ref": "payments:PAY-001660",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "initiated_at": "2026-10-31T18:12:06+07:00",
+              "completed_at": "2026-10-31T18:13:06+07:00",
+              "amount_vnd": 90000,
+              "fee_vnd": 0,
+              "net_vnd": 90000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "merchant_provider_contracts",
+            "record_id": "CTR-0200",
+            "evidence_ref": "merchant_provider_contracts:CTR-0200",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "effective_from": "2026-01-01T00:00:00",
+              "effective_to": null,
+              "percent_bps": 0,
+              "fixed_fee_vnd": 0,
+              "sla_business_days": 0,
+              "cutoff_hour": 24
+            },
+            "source_lines": []
+          }
+        ],
+        "findings": [],
+        "secondary_signals": [],
+        "missing_or_ambiguous_evidence": [],
+        "payment_method": "CASH",
+        "provider": "CASH"
+      },
+      {
+        "merchant_id": "MCH-018",
+        "order_id": "ORD-01794",
+        "channel": "POS",
+        "as_of_date": "2026-12-02",
+        "status": "NEEDS_REVIEW",
+        "expected_payout_date": "2026-11-06",
+        "grace_deadline": "2026-11-09",
+        "root_cause_code": null,
+        "default_owner": null,
+        "review_reason": "Rule not yet implemented or evidence incomplete",
+        "confidence_reason": "Rule not yet implemented or evidence incomplete",
+        "ageing_bucket": null,
+        "customer_paid_vnd": 145000,
+        "contractual_fee_vnd": 0,
+        "expected_net_vnd": 145000,
+        "actual_received_vnd": null,
+        "difference_vnd": null,
+        "open_exposure_vnd": null,
+        "customer_money_due_vnd": 0,
+        "action_amount_vnd": null,
+        "overdue_days": null,
+        "approval_levels": null,
+        "is_exception": null,
+        "confidence_level": "LOW",
+        "insufficient_data": true,
+        "is_customer_money": false,
+        "impacts_books": false,
+        "approval_allowed": false,
+        "claim_allowed": false,
+        "kpi_excluded": false,
+        "priority": "MEDIUM",
+        "exposure_aggregation": "UNRESOLVED",
+        "queue_group": "MANUAL_REVIEW_LOW_CONFIDENCE",
+        "action_type": null,
+        "third_party_export_allowed": false,
+        "buyer_display": null,
+        "chargeback_response_deadline": null,
+        "finding_id": null,
+        "evidence": [
+          {
+            "source_table": "sales_orders",
+            "record_id": "ORD-01794",
+            "evidence_ref": "sales_orders:ORD-01794",
+            "facts": {
+              "customer_payable_vnd": 145000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "order_time": "2026-11-06T09:58:07+07:00",
+              "customer_payable_vnd": 145000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "payments",
+            "record_id": "PAY-001792",
+            "evidence_ref": "payments:PAY-001792",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "initiated_at": "2026-11-06T09:58:07+07:00",
+              "completed_at": "2026-11-06T09:59:07+07:00",
+              "amount_vnd": 145000,
+              "fee_vnd": 0,
+              "net_vnd": 145000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "merchant_provider_contracts",
+            "record_id": "CTR-0200",
+            "evidence_ref": "merchant_provider_contracts:CTR-0200",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "effective_from": "2026-01-01T00:00:00",
+              "effective_to": null,
+              "percent_bps": 0,
+              "fixed_fee_vnd": 0,
+              "sla_business_days": 0,
+              "cutoff_hour": 24
+            },
+            "source_lines": []
+          }
+        ],
+        "findings": [],
+        "secondary_signals": [],
+        "missing_or_ambiguous_evidence": [],
+        "payment_method": "CASH",
+        "provider": "CASH"
+      },
+      {
+        "merchant_id": "MCH-018",
+        "order_id": "ORD-02146",
+        "channel": "POS",
+        "as_of_date": "2026-12-02",
+        "status": "NEEDS_REVIEW",
+        "expected_payout_date": "2026-11-19",
+        "grace_deadline": "2026-11-20",
+        "root_cause_code": null,
+        "default_owner": null,
+        "review_reason": "Rule not yet implemented or evidence incomplete",
+        "confidence_reason": "Rule not yet implemented or evidence incomplete",
+        "ageing_bucket": null,
+        "customer_paid_vnd": 179000,
+        "contractual_fee_vnd": 0,
+        "expected_net_vnd": 179000,
+        "actual_received_vnd": null,
+        "difference_vnd": null,
+        "open_exposure_vnd": null,
+        "customer_money_due_vnd": 0,
+        "action_amount_vnd": null,
+        "overdue_days": null,
+        "approval_levels": null,
+        "is_exception": null,
+        "confidence_level": "LOW",
+        "insufficient_data": true,
+        "is_customer_money": false,
+        "impacts_books": false,
+        "approval_allowed": false,
+        "claim_allowed": false,
+        "kpi_excluded": false,
+        "priority": "MEDIUM",
+        "exposure_aggregation": "UNRESOLVED",
+        "queue_group": "MANUAL_REVIEW_LOW_CONFIDENCE",
+        "action_type": null,
+        "third_party_export_allowed": false,
+        "buyer_display": null,
+        "chargeback_response_deadline": null,
+        "finding_id": null,
+        "evidence": [
+          {
+            "source_table": "sales_orders",
+            "record_id": "ORD-02146",
+            "evidence_ref": "sales_orders:ORD-02146",
+            "facts": {
+              "customer_payable_vnd": 179000
+            },
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "order_time": "2026-11-19T13:12:02+07:00",
+              "customer_payable_vnd": 179000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "payments",
+            "record_id": "PAY-002142",
+            "evidence_ref": "payments:PAY-002142",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "initiated_at": "2026-11-19T13:12:02+07:00",
+              "completed_at": "2026-11-19T13:13:02+07:00",
+              "amount_vnd": 179000,
+              "fee_vnd": 0,
+              "net_vnd": 179000
+            },
+            "source_lines": []
+          },
+          {
+            "source_table": "merchant_provider_contracts",
+            "record_id": "CTR-0200",
+            "evidence_ref": "merchant_provider_contracts:CTR-0200",
+            "facts": {},
+            "source_found": true,
+            "source_record_count": 1,
+            "source_values": {
+              "effective_from": "2026-01-01T00:00:00",
+              "effective_to": null,
+              "percent_bps": 0,
+              "fixed_fee_vnd": 0,
+              "sla_business_days": 0,
+              "cutoff_hour": 24
+            },
+            "source_lines": []
+          }
+        ],
+        "findings": [],
+        "secondary_signals": [],
+        "missing_or_ambiguous_evidence": [],
+        "payment_method": "CASH",
+        "provider": "CASH"
+      }
+    ]
+  }
+]

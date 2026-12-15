@@ -1,155 +1,35 @@
-"""
-Structured output schemas for the AI Merchant Revenue Assurance Agent.
-
-The schema standardizes AI investigation results into JSON.
-"""
-
+"""Structured output contract and strict validation for AI investigation."""
+from __future__ import annotations
 from typing import Any
 
+ALLOWED_STATUSES={"MATCHED","IN_TRANSIT","OVERDUE","MONEY_AT_RISK","CUSTOMER_MONEY","DUPLICATE_CAPTURE","BOOK_MISMATCH","OPERATIONAL_ALERT","NEEDS_REVIEW"}
+ALLOWED_CONFIDENCE={"HIGH","MEDIUM","LOW","UNKNOWN"}
+ALLOWED_RISKS={"HIGH","MEDIUM","LOW","NONE","UNKNOWN"}
+ALLOWED_ACTIONS={"CLAIM","REFUND","JOURNAL_CORRECTION","PREPARE_DISPUTE_EVIDENCE","REVIEW_CUSTOMER_RECEIVABLE","REVIEW_PROVIDER_HOLD","HOLD_AND_VERIFY","INTERNAL_CASH_REVIEW","NO_ACTION_WAIT","MARK_NO_ACTION","UNKNOWN"}
+INVESTIGATION_SCHEMA={"type":"object","required":["order_id","summary","order_status","root_cause_code","root_cause_explanation","root_cause_confidence","evidence_refs","customer_money_risk","recommended_actions","missing_information","investigation_status"],"additionalProperties":False,"properties":{"order_id":{"type":"string"},"summary":{"type":"string"},"order_status":{"type":"string","enum":sorted(ALLOWED_STATUSES)},"root_cause_code":{"type":["string","null"]},"root_cause_explanation":{"type":"string"},"root_cause_confidence":{"type":"string","enum":sorted(ALLOWED_CONFIDENCE)},"evidence_refs":{"type":"array","items":{"type":"string"}},"customer_money_risk":{"type":"string","enum":sorted(ALLOWED_RISKS)},"recommended_actions":{"type":"array","items":{"type":"object","required":["action","reason","evidence_refs"],"additionalProperties":False,"properties":{"action":{"type":"string","enum":sorted(ALLOWED_ACTIONS)},"reason":{"type":"string"},"evidence_refs":{"type":"array","items":{"type":"string"}}}}},"missing_information":{"type":"array","items":{"type":"string"}},"investigation_status":{"type":"string","enum":["COMPLETED","INCOMPLETE","NEEDS_REVIEW"]}}}
 
-INVESTIGATION_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "order_id": {
-            "type": "string",
-            "description": "Unique order identifier."
-        },
-        "summary": {
-            "type": "string",
-            "description": "Short summary of the order situation."
-        },
-        "order_status": {
-            "type": "string",
-            "enum": [
-                "matched",
-                "unmatched",
-                "pending",
-                "overdue",
-                "exception",
-                "unknown"
-            ]
-        },
-        "root_cause": {
-            "type": "string",
-            "description": "Identified or suspected root cause."
-        },
-        "root_cause_confidence": {
-            "type": "string",
-            "enum": ["high", "medium", "low", "unknown"]
-        },
-        "evidence": {
-            "type": "array",
-            "items": {
-                "type": "string"
-            },
-            "description": "Evidence supporting the investigation."
-        },
-        "customer_money_risk": {
-            "type": "string",
-            "enum": ["high", "medium", "low", "none", "unknown"]
-        },
-        "recommended_actions": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "action": {
-                        "type": "string"
-                    },
-                    "reason": {
-                        "type": "string"
-                    },
-                    "responsible_party": {
-                        "type": "string"
-                    },
-                    "requires_approval": {
-                        "type": "boolean"
-                    }
-                },
-                "required": [
-                    "action",
-                    "reason",
-                    "responsible_party",
-                    "requires_approval"
-                ],
-                "additionalProperties": False
-            }
-        },
-        "missing_information": {
-            "type": "array",
-            "items": {
-                "type": "string"
-            }
-        },
-        "investigation_status": {
-            "type": "string",
-            "enum": ["completed", "incomplete", "needs_review"]
-        }
-    },
-    "required": [
-        "order_id",
-        "summary",
-        "order_status",
-        "root_cause",
-        "root_cause_confidence",
-        "evidence",
-        "customer_money_risk",
-        "recommended_actions",
-        "missing_information",
-        "investigation_status"
-    ],
-    "additionalProperties": False
-}
-
-
-def validate_investigation_result(data: dict[str, Any]) -> bool:
-    """
-    Validate the basic structure of an AI investigation result.
-    Returns True if valid, otherwise raises ValueError.
-    """
-
-    required_fields = INVESTIGATION_SCHEMA["required"]
-
-    if not isinstance(data, dict):
-        raise ValueError("Investigation result must be a dictionary.")
-
-    missing_fields = [
-        field for field in required_fields
-        if field not in data
-    ]
-
-    if missing_fields:
-        raise ValueError(
-            f"Missing required fields: {missing_fields}"
-        )
-
-    if not isinstance(data["order_id"], str):
-        raise ValueError("order_id must be a string.")
-
-    if not isinstance(data["evidence"], list):
-        raise ValueError("evidence must be a list.")
-
-    if not isinstance(data["recommended_actions"], list):
-        raise ValueError("recommended_actions must be a list.")
-
-    if not isinstance(data["missing_information"], list):
-        raise ValueError("missing_information must be a list.")
-
-    allowed_risks = ["high", "medium", "low", "none", "unknown"]
-
-    if data["customer_money_risk"] not in allowed_risks:
-        raise ValueError("Invalid customer_money_risk value.")
-
-    allowed_statuses = [
-        "matched",
-        "unmatched",
-        "pending",
-        "overdue",
-        "exception",
-        "unknown"
-    ]
-
-    if data["order_status"] not in allowed_statuses:
-        raise ValueError("Invalid order_status value.")
-
-    return True
+def validate_investigation_result(data:dict[str,Any],*,expected_order_id:str|None=None,allowed_evidence_refs:set[str]|None=None)->bool:
+ if not isinstance(data,dict):raise ValueError("Investigation result must be an object.")
+ required=INVESTIGATION_SCHEMA["required"]; missing=[x for x in required if x not in data]; extra=[x for x in data if x not in INVESTIGATION_SCHEMA["properties"]]
+ if missing:raise ValueError(f"Missing required fields: {missing}")
+ if extra:raise ValueError(f"Unexpected fields: {extra}")
+ for key in ("order_id","summary","root_cause_explanation"):
+  if not isinstance(data[key],str) or not data[key].strip():raise ValueError(f"{key} must be a non-empty string.")
+ if expected_order_id and data["order_id"]!=expected_order_id:raise ValueError("AI order_id does not match requested order.")
+ if data["root_cause_code"] is not None and not isinstance(data["root_cause_code"],str):raise ValueError("root_cause_code must be string or null.")
+ for key,allowed in (("order_status",ALLOWED_STATUSES),("root_cause_confidence",ALLOWED_CONFIDENCE),("customer_money_risk",ALLOWED_RISKS),("investigation_status",{"COMPLETED","INCOMPLETE","NEEDS_REVIEW"})):
+  if data[key] not in allowed:raise ValueError(f"Invalid {key}: {data[key]}")
+ for key in ("evidence_refs","missing_information"):
+  if not isinstance(data[key],list) or not all(isinstance(x,str) for x in data[key]):raise ValueError(f"{key} must be a list of strings.")
+ if not isinstance(data["recommended_actions"],list):raise ValueError("recommended_actions must be a list.")
+ for action in data["recommended_actions"]:
+  if not isinstance(action,dict) or set(action)!={"action","reason","evidence_refs"}:raise ValueError("Each recommended action must contain exactly action, reason, evidence_refs.")
+  if action["action"] not in ALLOWED_ACTIONS or not isinstance(action["reason"],str) or not action["reason"].strip():raise ValueError("Invalid action/reason.")
+  if not isinstance(action["evidence_refs"],list) or not all(isinstance(x,str) for x in action["evidence_refs"]):raise ValueError("Invalid action evidence_refs.")
+ cited=set(data["evidence_refs"])
+ for action in data["recommended_actions"]:cited.update(action["evidence_refs"])
+ if allowed_evidence_refs is not None and cited-allowed_evidence_refs:raise ValueError("AI cited evidence not supplied by application.")
+ if data["investigation_status"]=="COMPLETED" and not data["evidence_refs"]:raise ValueError("Completed investigation requires evidence.")
+ if data["investigation_status"]=="COMPLETED" and not data["recommended_actions"]:raise ValueError("Completed investigation requires a bounded action or explicit no-action decision.")
+ if data["root_cause_confidence"]=="HIGH" and not data["evidence_refs"]:raise ValueError("High-confidence root cause requires evidence.")
+ return True

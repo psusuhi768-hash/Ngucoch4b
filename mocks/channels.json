@@ -1,0 +1,354 @@
+[
+  {
+    "merchant_id": "MCH-011",
+    "items": [
+      {
+        "merchant_id": "MCH-011",
+        "as_of_date": "2026-12-02",
+        "total_orders": 11,
+        "matched_orders": 8,
+        "match_rate_denominator": 9,
+        "exception_count": 1,
+        "unresolved_count": 1,
+        "manual_review_count": 1,
+        "in_transit_count": 1,
+        "cash_excluded_order_count": 0,
+        "expected_known_order_count": 11,
+        "actual_known_order_count": 9,
+        "in_transit_known_order_count": 1,
+        "exposure_known_order_count": 10,
+        "exposure_unknown_order_count": 1,
+        "customer_money_known_order_count": 10,
+        "settlement_speed_sample_count": 9,
+        "match_rate_pct": 88.89,
+        "effective_fee_pct": 1.3558,
+        "median_settlement_business_days": 2,
+        "expected_revenue_vnd": 9649000,
+        "actual_received_vnd": 8661900,
+        "in_transit_vnd": 750600,
+        "positive_exposure_vnd": 15000,
+        "negative_exposure_vnd": 0,
+        "net_exposure_vnd": 15000,
+        "open_exposure_vnd": 15000,
+        "customer_money_due_vnd": 0,
+        "total_deductions_vnd": 1056100,
+        "gross_successful_collection_vnd": 10353000,
+        "actual_payment_fee_vnd": 140370,
+        "refund_vnd": 0,
+        "chargeback_vnd": 0,
+        "root_cause_counts": {
+          "NONE": 8,
+          "PAYOUT_NETTING": 1
+        },
+        "ageing_buckets": {
+          "NOT_OVERDUE": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "1-7": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "8-30": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "31+": {
+            "order_count": 1,
+            "exposure_vnd": 15000
+          },
+          "UNKNOWN": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          }
+        },
+        "amount_basis": "KNOWN_SUBTOTALS_NOT_IMPUTED_TOTALS",
+        "unresolved_count_basis": "SOURCE_SNAPSHOT_NOT_PROPOSAL_STATUS",
+        "gross_collection_payment_count": 11,
+        "fee_evidence_payment_count": 9,
+        "fee_metric_basis": "CONFIRMED_SETTLEMENT_SUBTOTAL_OVER_KNOWN_GROSS",
+        "channel": "SHOPEE"
+      },
+      {
+        "merchant_id": "MCH-011",
+        "as_of_date": "2026-12-02",
+        "total_orders": 20,
+        "matched_orders": 18,
+        "match_rate_denominator": 20,
+        "exception_count": 2,
+        "unresolved_count": 2,
+        "manual_review_count": 0,
+        "in_transit_count": 0,
+        "cash_excluded_order_count": 0,
+        "expected_known_order_count": 20,
+        "actual_known_order_count": 20,
+        "in_transit_known_order_count": 0,
+        "exposure_known_order_count": 20,
+        "exposure_unknown_order_count": 0,
+        "customer_money_known_order_count": 20,
+        "settlement_speed_sample_count": 20,
+        "match_rate_pct": 90.0,
+        "effective_fee_pct": 2.0,
+        "median_settlement_business_days": 3.0,
+        "expected_revenue_vnd": 18319880,
+        "actual_received_vnd": 18319880,
+        "in_transit_vnd": 0,
+        "positive_exposure_vnd": 0,
+        "negative_exposure_vnd": -797240,
+        "net_exposure_vnd": -797240,
+        "open_exposure_vnd": -797240,
+        "customer_money_due_vnd": 923000,
+        "total_deductions_vnd": 2686120,
+        "gross_successful_collection_vnd": 20726000,
+        "actual_payment_fee_vnd": 414520,
+        "refund_vnd": 0,
+        "chargeback_vnd": 0,
+        "root_cause_counts": {
+          "CANCEL_NOT_REFUNDED": 1,
+          "COMMISSION_NOT_ACCRUED": 1,
+          "NONE": 18
+        },
+        "ageing_buckets": {
+          "NOT_OVERDUE": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "1-7": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "8-30": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "31+": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "UNKNOWN": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          }
+        },
+        "amount_basis": "KNOWN_SUBTOTALS_NOT_IMPUTED_TOTALS",
+        "unresolved_count_basis": "SOURCE_SNAPSHOT_NOT_PROPOSAL_STATUS",
+        "gross_collection_payment_count": 20,
+        "fee_evidence_payment_count": 20,
+        "fee_metric_basis": "CONFIRMED_SETTLEMENT_SUBTOTAL_OVER_KNOWN_GROSS",
+        "channel": "TIKTOK"
+      },
+      {
+        "merchant_id": "MCH-011",
+        "as_of_date": "2026-12-02",
+        "total_orders": 28,
+        "matched_orders": 20,
+        "match_rate_denominator": 25,
+        "exception_count": 5,
+        "unresolved_count": 5,
+        "manual_review_count": 0,
+        "in_transit_count": 3,
+        "cash_excluded_order_count": 0,
+        "expected_known_order_count": 27,
+        "actual_known_order_count": 25,
+        "in_transit_known_order_count": 3,
+        "exposure_known_order_count": 28,
+        "exposure_unknown_order_count": 0,
+        "customer_money_known_order_count": 28,
+        "settlement_speed_sample_count": 24,
+        "match_rate_pct": 80.0,
+        "effective_fee_pct": 1.0074,
+        "median_settlement_business_days": 1.0,
+        "expected_revenue_vnd": 24514463,
+        "actual_received_vnd": 21474439,
+        "in_transit_vnd": 2642246,
+        "positive_exposure_vnd": 1823585,
+        "negative_exposure_vnd": -922807,
+        "net_exposure_vnd": 900778,
+        "open_exposure_vnd": 900778,
+        "customer_money_due_vnd": 931000,
+        "total_deductions_vnd": 259561,
+        "gross_successful_collection_vnd": 25766000,
+        "actual_payment_fee_vnd": 259561,
+        "refund_vnd": 0,
+        "chargeback_vnd": 0,
+        "root_cause_counts": {
+          "COD_NOT_REMITTED": 1,
+          "DUPLICATE_CAPTURE": 1,
+          "NONE": 20,
+          "PARTIAL_PAYMENT": 1,
+          "STALE_FEE_SCHEDULE": 2
+        },
+        "ageing_buckets": {
+          "NOT_OVERDUE": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "1-7": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "8-30": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "31+": {
+            "order_count": 1,
+            "exposure_vnd": 1723585
+          },
+          "UNKNOWN": {
+            "order_count": 1,
+            "exposure_vnd": 100000
+          }
+        },
+        "amount_basis": "KNOWN_SUBTOTALS_NOT_IMPUTED_TOTALS",
+        "unresolved_count_basis": "SOURCE_SNAPSHOT_NOT_PROPOSAL_STATUS",
+        "gross_collection_payment_count": 28,
+        "fee_evidence_payment_count": 24,
+        "fee_metric_basis": "CONFIRMED_SETTLEMENT_SUBTOTAL_OVER_KNOWN_GROSS",
+        "channel": "WEB"
+      }
+    ]
+  },
+  {
+    "merchant_id": "MCH-018",
+    "items": [
+      {
+        "merchant_id": "MCH-018",
+        "as_of_date": "2026-12-02",
+        "total_orders": 27,
+        "matched_orders": 14,
+        "match_rate_denominator": 14,
+        "exception_count": 0,
+        "unresolved_count": 0,
+        "manual_review_count": 9,
+        "in_transit_count": 4,
+        "cash_excluded_order_count": 0,
+        "expected_known_order_count": 27,
+        "actual_known_order_count": 14,
+        "in_transit_known_order_count": 4,
+        "exposure_known_order_count": 18,
+        "exposure_unknown_order_count": 9,
+        "customer_money_known_order_count": 18,
+        "settlement_speed_sample_count": 14,
+        "match_rate_pct": 100.0,
+        "effective_fee_pct": 0.4205,
+        "median_settlement_business_days": 1.0,
+        "expected_revenue_vnd": 5756494,
+        "actual_received_vnd": 3144615,
+        "in_transit_vnd": 1169879,
+        "positive_exposure_vnd": 0,
+        "negative_exposure_vnd": 0,
+        "net_exposure_vnd": 0,
+        "open_exposure_vnd": 0,
+        "customer_money_due_vnd": 0,
+        "total_deductions_vnd": 24385,
+        "gross_successful_collection_vnd": 5799000,
+        "actual_payment_fee_vnd": 24385,
+        "refund_vnd": 0,
+        "chargeback_vnd": 0,
+        "root_cause_counts": {
+          "NONE": 14
+        },
+        "ageing_buckets": {
+          "NOT_OVERDUE": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "1-7": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "8-30": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "31+": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "UNKNOWN": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          }
+        },
+        "amount_basis": "KNOWN_SUBTOTALS_NOT_IMPUTED_TOTALS",
+        "unresolved_count_basis": "SOURCE_SNAPSHOT_NOT_PROPOSAL_STATUS",
+        "gross_collection_payment_count": 27,
+        "fee_evidence_payment_count": 23,
+        "fee_metric_basis": "CONFIRMED_SETTLEMENT_SUBTOTAL_OVER_KNOWN_GROSS",
+        "channel": "POS"
+      },
+      {
+        "merchant_id": "MCH-018",
+        "as_of_date": "2026-12-02",
+        "total_orders": 32,
+        "matched_orders": 22,
+        "match_rate_denominator": 29,
+        "exception_count": 7,
+        "unresolved_count": 7,
+        "manual_review_count": 1,
+        "in_transit_count": 2,
+        "cash_excluded_order_count": 0,
+        "expected_known_order_count": 30,
+        "actual_known_order_count": 28,
+        "in_transit_known_order_count": 2,
+        "exposure_known_order_count": 31,
+        "exposure_unknown_order_count": 1,
+        "customer_money_known_order_count": 31,
+        "settlement_speed_sample_count": 25,
+        "match_rate_pct": 75.86,
+        "effective_fee_pct": 1.9493,
+        "median_settlement_business_days": 2,
+        "expected_revenue_vnd": 7687905,
+        "actual_received_vnd": 5849025,
+        "in_transit_vnd": 341990,
+        "positive_exposure_vnd": 1590890,
+        "negative_exposure_vnd": 0,
+        "net_exposure_vnd": 1590890,
+        "open_exposure_vnd": 1590890,
+        "customer_money_due_vnd": 0,
+        "total_deductions_vnd": 153975,
+        "gross_successful_collection_vnd": 7899000,
+        "actual_payment_fee_vnd": 153975,
+        "refund_vnd": 0,
+        "chargeback_vnd": 0,
+        "root_cause_counts": {
+          "COD_NOT_REMITTED": 2,
+          "FEE_NOT_ACCRUED": 1,
+          "NONE": 22,
+          "PARTIAL_PAYMENT": 1,
+          "SETTLEMENT_LATE": 1,
+          "SHIPPING_OMITTED": 2
+        },
+        "ageing_buckets": {
+          "NOT_OVERDUE": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "1-7": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "8-30": {
+            "order_count": 0,
+            "exposure_vnd": 0
+          },
+          "31+": {
+            "order_count": 5,
+            "exposure_vnd": 1567890
+          },
+          "UNKNOWN": {
+            "order_count": 1,
+            "exposure_vnd": 23000
+          }
+        },
+        "amount_basis": "KNOWN_SUBTOTALS_NOT_IMPUTED_TOTALS",
+        "unresolved_count_basis": "SOURCE_SNAPSHOT_NOT_PROPOSAL_STATUS",
+        "gross_collection_payment_count": 30,
+        "fee_evidence_payment_count": 25,
+        "fee_metric_basis": "CONFIRMED_SETTLEMENT_SUBTOTAL_OVER_KNOWN_GROSS",
+        "channel": "WEB"
+      }
+    ]
+  }
+]

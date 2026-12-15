@@ -64,26 +64,21 @@ def call_llm(
     """
     if not prompt or not prompt.strip():
         raise ValueError("prompt must not be empty")
+    # Live model invocation remains opt-in and disabled by default until the
+    # typed reasoning-key contract and Alpha security gates are approved.
+    if os.getenv("ENABLE_LIVE_LLM", "false").strip().lower() not in {"1", "true", "yes"}:
+        raise LLMError("Live LLM invocation is disabled by default pending security approval.")
 
     cfg = config or LLMConfig.from_env()
     if not cfg.base_url:
         raise ValueError("LLM_BASE_URL must not be empty")
 
+    # Keep the documented prompt and the actual system-role message identical.
+    from agent.prompts import SYSTEM_PROMPT
     payload: dict[str, Any] = {
         "model": cfg.model,
         "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "You are an assistant for a merchant revenue assurance application. "
-                    "Explain only the facts provided by the application. Do not invent "
-                    "amounts, dates, contract terms, evidence, or root causes. Do not "
-                    "calculate authoritative financial figures; those come from the "
-                    "deterministic rule engine. You may explain findings and suggest "
-                    "a next step for human review. Never claim to execute a refund, "
-                    "claim, chargeback response, journal entry, or write-off."
-                ),
-            },
+            {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": prompt.strip()},
         ],
         "temperature": cfg.temperature,
