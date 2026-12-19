@@ -1,9 +1,8 @@
-# Initial dependency proposal; pin tested versions together before final submission.
 pandas
 fastapi
 uvicorn
-streamlit
-requests
-pytest
-python-dotenv
-# Add the chosen LLM SDK only after agreement.
+requests>=2.31,<3
+python-dotenv>=1.0,<2
+pytest>=8,<9
+streamlit>=1.36,<2
+httpx>=0.27,<1

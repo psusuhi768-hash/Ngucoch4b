@@ -1,0 +1,469 @@
+"""NICHE Dev2 Streamlit host: authenticated context + PO HTML bridge."""
+from __future__ import annotations
+import logging
+from pathlib import Path
+import streamlit as st
+import streamlit.components.v1 as components
+from dotenv import load_dotenv
+from frontend_bridge import normalize_bridge_event, event_matches_context
+from agent.investigator import investigate_order
+from agent.pii_masking import mask_text
+from services.data_client import (
+    DataClient, DataClientError, DataAuthenticationError, DataAccessDeniedError,
+    DataNotFoundError, DataValidationError
+)
+
+log=logging.getLogger("niche")
+ROOT=Path(__file__).resolve().parent
+load_dotenv(ROOT/".env")
+component=components.declare_component("niche_po_frontend",path=str(ROOT/"frontend"))
+
+st.set_page_config(page_title="NICHE — Revenue Assurance",page_icon="🏦",layout="wide",
+                   initial_sidebar_state="expanded")
+st.markdown("""<style>
+[data-testid="stToolbar"],[data-testid="stDecoration"],footer{display:none}
+.block-container{padding:4rem 1rem 1rem!important;max-width:100%!important}
+iframe{border:0}
+</style>""",unsafe_allow_html=True)
+
+def reset_context():
+    old_ids=st.session_state.get("niche_processed_event_ids",[])
+    stale_ids=st.session_state.get("niche_stale_event_ids",[])
+    st.session_state.niche_stale_event_ids=(stale_ids+old_ids)[-1000:]
+    keys=("niche_selected_order","niche_order_data","niche_evidence","niche_ai_result",
+          "niche_proposal_selection","niche_dashboard","niche_filters","niche_consent",
+          "niche_pending_request_ids","niche_last_event_id","niche_event_ack_cache","niche_export_artifact","niche_rm_diagnostics",
+          "niche_ai_chat","niche_ai_context","niche_proposal_data","niche_consent_data","niche_filters")
+    for key in keys:
+        st.session_state.pop(key,None)
+    for key in ("niche_dashboard", "niche_selected_order", "niche_order_data", "niche_evidence", "niche_ai_result"):
+        st.session_state[key] = None
+    st.session_state.niche_processed_event_ids=[]
+    st.session_state.niche_event_ack_cache={}
+    st.session_state.niche_has_unsaved_draft=False
+    st.session_state.niche_bridge_ack=None
+    st.session_state.niche_context_version=int(st.session_state.get("niche_context_version",0))+1
+
+def invalidate_protected_context(exc, *, revalidate_membership=True):
+    """Clear tenant-bound state consistently after auth/authorization failures."""
+    code=getattr(exc,"error_code",None)
+    consent_denial=code in {"CONSENT_REQUIRED","CONSENT_EXPIRED","CONSENT_WITHDRAWN"}
+    client=st.session_state.get("niche_data_client")
+    reset_context()  # also advances context_version so old browser events are stale
+    st.session_state.niche_dashboard=None
+    st.session_state.niche_order_data=None
+    st.session_state.niche_evidence=None
+    st.session_state.niche_ai_result=None
+    st.session_state.niche_selected_order=None
+    if isinstance(exc,DataAuthenticationError):
+        st.session_state.niche_context=None
+        st.session_state.niche_data_client=None
+        st.session_state.niche_active_merchant=None
+        st.session_state.niche_auth_error="Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Hãy xác thực lại."
+        return
+    if consent_denial:
+        # Consent denial is not proof that merchant membership was revoked.
+        st.session_state.niche_auth_error="Backend từ chối truy cập do Consent chưa hợp lệ; dữ liệu được bảo vệ đã bị xóa khỏi giao diện."
+        return
+    if revalidate_membership and client is not None and st.session_state.get("niche_mode")=="api":
+        try:
+            fresh=client.authenticate_context()
+            grants={m.get("merchant_id") for m in fresh.get("merchants",[]) if m.get("merchant_id")}
+            st.session_state.niche_context=fresh
+            if st.session_state.get("niche_active_merchant") not in grants:
+                st.session_state.niche_active_merchant=None
+                st.session_state.niche_auth_error="Quyền truy cập merchant đã thay đổi. Hãy chọn merchant được cấp quyền mới."
+            else:
+                st.session_state.niche_auth_error="Backend từ chối request (403). Quyền đã được xác minh lại; dữ liệu cũ đã bị xóa."
+        except DataClientError:
+            st.session_state.niche_context=None
+            st.session_state.niche_data_client=None
+            st.session_state.niche_active_merchant=None
+            st.session_state.niche_auth_error="Không thể xác minh lại quyền truy cập. Hãy kết nối lại session."
+
+for key,default in {
+    "niche_mode":"mock","niche_token":"","niche_context":None,"niche_active_merchant":None,
+    "niche_context_version":1,"niche_bridge_ack":None,"niche_last_event_id":None,
+    "niche_processed_event_ids":[],"niche_stale_event_ids":[],"niche_event_ack_cache":{},"niche_order_data":None,"niche_evidence":None,
+    "niche_selected_order":None,"niche_dashboard":None,"niche_data_client":None,
+    "niche_auth_error":None,"niche_has_unsaved_draft":False
+}.items():
+    if key not in st.session_state: st.session_state[key]=default
+
+with st.expander("NICHE - Integration Controls", expanded=True):
+    st.title("NICHE · Integration")
+    mode=st.radio("Data mode",["mock","api"],index=0 if st.session_state.niche_mode=="mock" else 1,
+                  format_func=lambda x:"Mock Preview" if x=="mock" else "Live API")
+    if mode!=st.session_state.niche_mode and st.session_state.niche_has_unsaved_draft:
+        st.warning("Có bản nháp chưa lưu. Hãy lưu hoặc hủy bản nháp trước khi đổi Mock/Live mode.")
+        mode=st.session_state.niche_mode
+    if mode!=st.session_state.niche_mode:
+        st.session_state.niche_mode=mode
+        st.session_state.niche_context=None
+        st.session_state.niche_active_merchant=None
+        st.session_state.niche_data_client=None
+        reset_context()
+    if mode=="api":
+        token=st.text_input("Backend Bearer token",type="password",
+                            value=st.session_state.niche_token,
+                            help="Stored in Streamlit server session only; never sent to the HTML component.")
+        if token!=st.session_state.niche_token and st.session_state.niche_has_unsaved_draft:
+            st.warning("Có bản nháp chưa lưu. Hãy lưu hoặc hủy bản nháp trước khi đổi session.")
+            token=st.session_state.niche_token
+        if token!=st.session_state.niche_token:
+            st.session_state.niche_token=token
+            st.session_state.niche_context=None
+            st.session_state.niche_active_merchant=None
+            st.session_state.niche_data_client=None
+            reset_context()
+    else:
+        st.caption("Mock Preview uses only the captured synthetic fixtures. It does not authenticate a real user.")
+    connect=st.button("Connect / refresh session",use_container_width=True)
+    if connect and st.session_state.niche_has_unsaved_draft:
+        st.warning("Có bản nháp chưa lưu. Hãy lưu hoặc hủy bản nháp trước khi refresh session.")
+        connect=False
+    if connect and st.session_state.niche_context is not None:
+        # Explicit session refresh invalidates every prior tenant-bound UI artifact.
+        st.session_state.niche_context=None
+        st.session_state.niche_active_merchant=None
+        reset_context()
+    if connect or st.session_state.niche_context is None:
+        try:
+            if mode=="api" and not st.session_state.niche_token:
+                st.session_state.niche_auth_error="Enter a backend Bearer token to establish a Live session."
+            else:
+                client=DataClient(mode=mode,bearer_token=st.session_state.niche_token or None,
+                                  timeout=float(__import__("os").getenv("API_TIMEOUT_SECONDS","20")))
+                context=client.authenticate_context()
+                st.session_state.niche_data_client=client
+                st.session_state.niche_context=context
+                grants=context.get("merchants",[])
+                allowed=[m.get("merchant_id") for m in grants if m.get("merchant_id")]
+                if st.session_state.niche_active_merchant not in allowed:
+                    st.session_state.niche_active_merchant=allowed[0] if allowed else None
+                    reset_context()
+                st.session_state.niche_auth_error=None
+        except Exception as exc:
+            st.session_state.niche_context=None
+            st.session_state.niche_data_client=None
+            st.session_state.niche_auth_error=f"{type(exc).__name__}: {exc}"
+    if st.session_state.niche_auth_error:
+        st.error(st.session_state.niche_auth_error)
+    context=st.session_state.niche_context
+    if context:
+        st.success("Mock session ready" if mode=="mock" else "Live session authenticated")
+        st.write("Actor:",context.get("display_name") or context.get("user_id"))
+        grants=context.get("merchants",[])
+        ids=[m.get("merchant_id") for m in grants if m.get("merchant_id")]
+        if ids:
+            labels={m.get("merchant_id"):f'{m.get("merchant_name",m.get("merchant_id"))} · {m.get("merchant_id")}' for m in grants}
+            selected=st.selectbox("Authorized merchant",ids,
+                                  index=ids.index(st.session_state.niche_active_merchant) if st.session_state.niche_active_merchant in ids else 0,
+                                  format_func=lambda x:labels.get(x,x))
+            if selected!=st.session_state.niche_active_merchant:
+                if st.session_state.niche_has_unsaved_draft:
+                    st.warning("Có bản nháp chưa lưu. Hãy lưu hoặc hủy bản nháp trước khi đổi merchant.")
+                else:
+                    st.session_state.niche_active_merchant=selected
+                    reset_context()
+                    st.session_state.niche_order_data=None
+                    st.session_state.niche_evidence=None
+                    st.rerun()
+            st.caption("Role is derived from authenticated merchant grant; browser role switcher is disabled.")
+        elif context.get("context_type")=="RM_READ_ONLY":
+            st.info("RM read-only context: no merchant membership is assigned. Only Backend-authorized diagnostics are available.")
+            rm_mid=st.text_input("Merchant scope for diagnostics",value="MCH-018",key="niche_rm_target_merchant")
+            rm_scope=st.selectbox("Diagnostics scope",["VERIFIED_REVENUE","CHANNEL_DIAGNOSTICS"],key="niche_rm_scope")
+            if st.button("Load RM diagnostics",use_container_width=True):
+                try:
+                    st.session_state.niche_rm_diagnostics=st.session_state.niche_data_client.get_rm_diagnostics(rm_mid.strip(),rm_scope)
+                    st.session_state.niche_auth_error=None
+                except DataClientError as exc:
+                    st.session_state.niche_rm_diagnostics=None
+                    st.session_state.niche_auth_error=f"RM diagnostics blocked: {type(exc).__name__}: {exc}"
+            if st.session_state.get("niche_rm_diagnostics") is not None:
+                st.json(st.session_state.niche_rm_diagnostics)
+    st.divider()
+    st.caption("Bearer token remains server-side. Live errors never fall back to Mock.")
+
+def mode_is_live(client):
+    return getattr(client,"mode",None)=="api"
+
+def process_event(raw):
+    event=normalize_bridge_event(raw)
+    if event is None:
+        raw_id=raw.get("event_id") if isinstance(raw,dict) else None
+        return {"event_id":raw_id if isinstance(raw_id,str) else "invalid",
+                "status":"ERROR","message":"Malformed or unsupported bridge event."}
+    if event["event_id"] in st.session_state.niche_stale_event_ids:
+        current_ack=st.session_state.niche_bridge_ack
+        if current_ack and current_ack.get("event_id")==event["event_id"]:
+            return current_ack
+        return {"event_id":event["event_id"],"status":"RECEIVED",
+                "message":"Previously handled event from an older context was ignored."}
+    if event["context_version"]!=st.session_state.niche_context_version:
+        return {"event_id":event["event_id"],"status":"ERROR","message":"Stale event rejected; context has changed."}
+    processed=st.session_state.niche_processed_event_ids
+    if event["event_id"] in processed:
+        return st.session_state.niche_event_ack_cache.get(
+            event["event_id"],
+            {"event_id":event["event_id"],"status":"RECEIVED","message":"Duplicate event ignored."}
+        )
+    # Keep a bounded idempotency cache per active context.
+    st.session_state.niche_processed_event_ids=(processed+[event["event_id"]])[-500:]
+    if not st.session_state.niche_context or not st.session_state.niche_data_client:
+        return {"event_id":event["event_id"],"status":"ERROR","message":"No authenticated application context."}
+    active=st.session_state.niche_active_merchant
+    if event["event_type"]=="draft_state_changed":
+        if event.get("merchant_id")!=active:
+            return {"event_id":event["event_id"],"status":"ERROR","message":"Draft event merchant does not match active context."}
+        st.session_state.niche_has_unsaved_draft=event["has_unsaved_draft"]
+        return {"event_id":event["event_id"],"status":"SUCCESS","message":"Draft state updated."}
+    if event["event_type"]=="merchant_changed":
+        if st.session_state.niche_has_unsaved_draft:
+            return {"event_id":event["event_id"],"status":"ERROR","message":"Unsaved draft detected. Save or cancel it before switching merchant."}
+        granted={m.get("merchant_id") for m in st.session_state.niche_context.get("merchants",[])}
+        if event["merchant_id"] not in granted:
+            return {"event_id":event["event_id"],"status":"ERROR","message":"Merchant is not granted to this session."}
+        st.session_state.niche_active_merchant=event["merchant_id"]
+        reset_context()
+        return {"event_id":event["event_id"],"status":"SUCCESS","message":"Merchant context changed; prior tenant data cleared."}
+    if not event_matches_context(event,merchant_id=active,context_version=st.session_state.niche_context_version):
+        return {"event_id":event["event_id"],"status":"ERROR","message":"Event merchant/context does not match active session."}
+    client=st.session_state.niche_data_client
+    try:
+        if event["event_type"]=="select_order":
+            # Clear prior-order material before any fetch; failures cannot leave stale AI/evidence visible.
+            for key in ("niche_ai_result","niche_evidence","niche_order_data","niche_proposal_selection"):
+                st.session_state[key]=None
+            st.session_state.niche_selected_order={"merchant_id":active,"order_id":event["order_id"]}
+            order=client.get_order(active,event["order_id"])
+            evidence=client.get_order_evidence(active,event["order_id"])
+            st.session_state.niche_selected_order={"merchant_id":active,"order_id":event["order_id"]}
+            st.session_state.niche_order_data=order
+            st.session_state.niche_evidence=evidence
+            return {"event_id":event["event_id"],"status":"SUCCESS","message":f"Fetched {event['order_id']} and {len(evidence)} evidence records."}
+        if event["event_type"]=="refresh_view":
+            # Fail closed: do not keep presenting an older tenant snapshot if refresh fails.
+            st.session_state.niche_dashboard=None
+            st.session_state.niche_dashboard={
+                "summary":client.get_merchant_summary(active),
+                "channels":client.get_merchant_channels(active),
+                "orders":client.list_orders(active),
+                "exceptions":client.list_exceptions(active),
+                "watchlist":client.list_watchlist(active),
+                "manual_review":client.list_manual_review(active),
+                "cash_alerts":client.list_cash_alerts(active),
+                "channel_recommendations":client.get_channel_recommendations(active) if mode_is_live(client) else [],
+                "proposals":client.list_proposals(active),
+                "consents":client.list_consents(active) if mode_is_live(client) else [],
+                "audit":client.list_audit(active) if mode_is_live(client) else [],
+            }
+            return {"event_id":event["event_id"],"status":"SUCCESS","message":"Read views refreshed from selected data mode."}
+        if event["event_type"]=="investigate_order":
+            # A new investigation supersedes every prior order's AI/evidence context.
+            for key in ("niche_ai_result","niche_evidence","niche_order_data","niche_proposal_selection"):
+                st.session_state[key]=None
+            st.session_state.niche_selected_order={"merchant_id":active,"order_id":event["order_id"]}
+            order=client.get_order(active,event["order_id"])
+            evidence=client.get_order_evidence(active,event["order_id"])
+            # Live persistence is Backend-owned and deterministic in Alpha; never send
+            # local free-text or PII to the persistence endpoint. Mock remains local.
+            result=client.create_investigation(active,event["order_id"]) if mode_is_live(client) else investigate_order(order,evidence)
+            if mode_is_live(client):
+                result["root_cause_explanation"]=result.get("explanation") or result.get("summary")
+                result["investigation_status"]="COMPLETED" if result.get("validation_status")=="FALLBACK" else "NEEDS_REVIEW"
+                result["evidence_refs"]=result.get("cited_ids",[])
+                if result.get("validation_status")=="FALLBACK" and result.get("model_version")=="NONE":
+                    result["explanation_source"]="BACKEND_DETERMINISTIC_FALLBACK"
+            st.session_state.niche_selected_order={"merchant_id":active,"order_id":event["order_id"]}
+            st.session_state.niche_order_data=order
+            st.session_state.niche_evidence=evidence
+            st.session_state.niche_ai_result=result
+            return {"event_id":event["event_id"],"status":"SUCCESS",
+                    "message":f"Investigation completed with status {result.get('investigation_status','UNKNOWN')}."}
+        if event["event_type"]=="governance_action":
+            if not mode_is_live(client): raise DataValidationError("Governance actions are disabled in Mock Preview.")
+            action=event["action"]
+            if action=="create_proposal":
+                order_id=event.get("order_id")
+                prior=st.session_state.get("niche_ai_result") or {}
+                if prior.get("order_id")==order_id and prior.get("investigation_id"):
+                    investigation_id=prior["investigation_id"]
+                else:
+                    inv=client.create_investigation(active,order_id)
+                    investigation_id=inv.get("investigation_id")
+                result=client.create_proposal(active,order_id,"RULE_ACTION",investigation_id)
+            elif action=="mark_no_action":
+                result=client.create_proposal(active,event["order_id"],"MARK_NO_ACTION",reason=event.get("reason"))
+            else:
+                proposal_id=event.get("proposal_id")
+                if not proposal_id: raise DataValidationError("A selected Backend proposal_id is required.")
+                version=event.get("expected_version")
+                if action=="submit": result=client.proposal_command(active,proposal_id,"submit",version)
+                elif action in {"approve_l1","approve_l2"}: result=client.proposal_command(active,proposal_id,"approvals",version,approval_level=1 if action=="approve_l1" else 2)
+                elif action=="reject": result=client.proposal_command(active,proposal_id,"reject",version,reason=event.get("reason") or "Rejected by authorized reviewer")
+                elif action=="return_revision": result=client.proposal_command(active,proposal_id,"return-for-revision",version,reason=event.get("reason") or "Returned for additional review")
+                elif action=="revise": result=client.proposal_command(active,proposal_id,"revise",version,reason=event.get("reason") or "Revised after evidence review")
+                elif action=="confirm_owner": result=client.proposal_command(active,proposal_id,"confirm-owner",version)
+                elif action=="record_execution":
+                    external_ref=event.get("external_ref")
+                    if not external_ref: raise DataValidationError("Manual execution requires an externally recorded reference; no payment is initiated by NICHE.")
+                    from datetime import datetime, timezone
+                    result=client.proposal_command(active,proposal_id,"manual-execution",version,external_ref=external_ref,executed_at=datetime.now(timezone.utc).isoformat())
+                else: raise DataValidationError("Unsupported Governance action.")
+            # Refresh server-owned proposal, consent and audit state after every write.
+            st.session_state.niche_dashboard["proposals"]=client.list_proposals(active)
+            st.session_state.niche_dashboard["audit"]=client.list_audit(active)
+            return {"event_id":event["event_id"],"status":"SUCCESS","message":f"Backend accepted {action}; proposal state and audit refreshed."}
+        if event["event_type"]=="grant_consent":
+            if not mode_is_live(client): raise DataValidationError("Consent writes are disabled in Mock Preview.")
+            result=client.grant_consent(active,consent_text_version=event["consent_text_version"],data_scope=event["data_scope"],expiry=event["expiry"])
+            st.session_state.niche_dashboard["consents"]=client.list_consents(active)
+            st.session_state.niche_dashboard["audit"]=client.list_audit(active)
+            return {"event_id":event["event_id"],"status":"SUCCESS","message":"Backend consent grant recorded; consent and audit refreshed."}
+        if event["event_type"]=="withdraw_consent":
+            if not mode_is_live(client): raise DataValidationError("Consent writes are disabled in Mock Preview.")
+            client.withdraw_consent(active,event["consent_id"])
+            st.session_state.niche_dashboard["consents"]=client.list_consents(active)
+            st.session_state.niche_dashboard["audit"]=client.list_audit(active)
+            return {"event_id":event["event_id"],"status":"SUCCESS","message":"Backend consent withdrawal recorded; consent and audit refreshed."}
+        if event["event_type"]=="export_orders_csv":
+            artifact=client.export_orders_csv(active)
+            if artifact.get("kind")=="json":
+                import json
+                content=json.dumps(artifact.get("data"),ensure_ascii=False,indent=2).encode("utf-8")
+                filename=artifact.get("filename") or f"{active}_orders_export.json"
+                mime="application/json"
+            else:
+                content=artifact["content"]
+                filename=artifact.get("filename") or f"{active}_orders_export.csv"
+                mime=artifact.get("content_type") or "text/csv"
+            st.session_state.niche_export_artifact={"content":content,"filename":filename,"mime":mime,
+                                                    "label":"Order CSV export"}
+            return {"event_id":event["event_id"],"status":"SUCCESS","message":"Export created by Backend. Use the download control in Streamlit."}
+        if event["event_type"]=="export_evidence_pack":
+            order_id=event["order_id"]
+            proposals=client.list_proposals(active)
+            proposal=next((p for p in proposals if p.get("order_id")==order_id),None)
+            if not proposal:
+                raise DataNotFoundError(f"No Backend proposal exists for order {order_id}; Evidence Pack is unavailable.")
+            if proposal.get("can_export_evidence") is not True:
+                raise DataAccessDeniedError("Backend proposal capability can_export_evidence is not true.")
+            version=proposal.get("proposal_version")
+            if not isinstance(version,int) or isinstance(version,bool):
+                raise DataValidationError("Proposal version is unavailable; Evidence Pack export is blocked.")
+            artifact=client.export_evidence_pack(active,proposal.get("proposal_id"),version,event.get("format","json"))
+            if artifact.get("kind")=="json":
+                import json
+                content=json.dumps(artifact.get("data"),ensure_ascii=False,indent=2).encode("utf-8")
+                filename=artifact.get("filename") or f"{order_id}_evidence_pack.json"
+                mime="application/json"
+            else:
+                content=artifact["content"]
+                filename=artifact.get("filename") or f"{order_id}_evidence_pack.csv"
+                mime=artifact.get("content_type") or "text/csv"
+            st.session_state.niche_export_artifact={"content":content,"filename":filename,"mime":mime,
+                                                    "label":"Evidence Pack export"}
+            return {"event_id":event["event_id"],"status":"SUCCESS","message":"Evidence Pack created by Backend. Use the download control in Streamlit."}
+    except DataClientError as exc:
+        if isinstance(exc,(DataAuthenticationError,DataAccessDeniedError)):
+            invalidate_protected_context(exc)
+        return {"event_id":event["event_id"],"status":"ERROR","message":f"{type(exc).__name__}: {exc}"}
+    return {"event_id":event["event_id"],"status":"ERROR","message":"Event has no handler."}
+
+# Initial read snapshot; explicit, no mode fallback.
+if st.session_state.niche_context and st.session_state.niche_active_merchant and st.session_state.niche_dashboard is None:
+    try:
+        c=st.session_state.niche_data_client
+        mid=st.session_state.niche_active_merchant
+        st.session_state.niche_dashboard={
+            "summary":c.get_merchant_summary(mid),"channels":c.get_merchant_channels(mid),
+            "orders":c.list_orders(mid),"exceptions":c.list_exceptions(mid),
+            "watchlist":c.list_watchlist(mid),"manual_review":c.list_manual_review(mid),
+            "cash_alerts":c.list_cash_alerts(mid),
+            "channel_recommendations":c.get_channel_recommendations(mid) if mode_is_live(c) else [],
+            "proposals":c.list_proposals(mid),
+            "consents":c.list_consents(mid) if mode_is_live(c) else [],
+            "audit":c.list_audit(mid) if mode_is_live(c) else [],
+        }
+    except DataClientError as exc:
+        st.session_state.niche_auth_error=f"Read API error: {type(exc).__name__}: {exc}"
+        if isinstance(exc,(DataAuthenticationError,DataAccessDeniedError)):
+            invalidate_protected_context(exc)
+
+def _safe_ui_record(value):
+    """Remove known identity/account fields and mask obvious contact data before browser transfer."""
+    blocked={"buyer_display","buyer","customer","customer_name","buyer_name","full_name","recipient_name",
+             "contact_name","buyer_email","customer_email","email","email_address","buyer_phone",
+             "customer_phone","phone","phone_number","mobile","buyer_address","customer_address",
+             "address","shipping_address","billing_address","delivery_address","raw_buyer_pii",
+             "account_name","account_number","account_id","bank_account_id","card_number",
+             "national_id","tax_id"}
+    if isinstance(value,dict):
+        return {k:_safe_ui_record(v) for k,v in value.items() if str(k).strip().lower().replace("-","_").replace(" ","_") not in blocked}
+    if isinstance(value,list): return [_safe_ui_record(v) for v in value]
+    if isinstance(value,str): return mask_text(value)
+    return value
+
+ui_payload={"mode":st.session_state.niche_mode,
+            "merchant_id":st.session_state.niche_active_merchant,
+            "dashboard":_safe_ui_record(st.session_state.niche_dashboard),
+            "order":_safe_ui_record(st.session_state.niche_order_data),
+            "evidence":_safe_ui_record(st.session_state.niche_evidence),
+            "investigation":_safe_ui_record(st.session_state.get("niche_ai_result"))}
+
+ctx=st.session_state.niche_context or {}
+grants=ctx.get("merchants",[])
+grant=next((m for m in grants if m.get("merchant_id")==st.session_state.niche_active_merchant),{})
+component_value=component(
+    bridge_config={
+        "mode":st.session_state.niche_mode,
+        "context_version":st.session_state.niche_context_version,
+        "merchant_id":st.session_state.niche_active_merchant,
+        "role":grant.get("role") or ctx.get("role"),
+        "ui_payload":ui_payload,
+        "snapshot_label":(
+            "Mock Preview · synthetic captured fixtures loaded from Data Client; no live authorization"
+            if st.session_state.niche_mode=="mock" else
+            ("Live API mode — NOT AUTHENTICATED; protected values are unavailable" if not st.session_state.niche_context
+             else "Live API session authenticated · backend data is authoritative")
+        ),
+    },
+    bridge_ack=st.session_state.niche_bridge_ack,
+    key="niche-po-frontend",
+)
+if component_value is not None:
+    previous_ack=st.session_state.niche_bridge_ack
+    ack=process_event(component_value)
+    ack["context_version"]=st.session_state.niche_context_version
+    st.session_state.niche_event_ack_cache[ack["event_id"]]=ack
+    # Keep the acknowledgement cache bounded alongside processed event IDs.
+    if len(st.session_state.niche_event_ack_cache)>500:
+        oldest=list(st.session_state.niche_event_ack_cache)[:-500]
+        for event_id in oldest: st.session_state.niche_event_ack_cache.pop(event_id,None)
+    st.session_state.niche_bridge_ack=ack
+    # Rerun only when the acknowledgement/context changed; persistent component
+    # values are deduplicated without causing an infinite rerun loop.
+    if ack!=previous_ack:
+        st.rerun()
+
+# Backend-generated files are downloaded by Streamlit, not fabricated in browser JavaScript.
+_export=st.session_state.get("niche_export_artifact")
+if _export:
+    st.download_button(label=f"Download {_export.get('label','Backend export')}",
+        data=_export["content"],file_name=_export["filename"],mime=_export["mime"],
+        key="niche-backend-export-download",use_container_width=True)
+
+# Debug/integration observability outside the PO canvas; never exposes credentials.
+with st.expander("Integration diagnostics",expanded=False):
+    st.write("Mode:",st.session_state.niche_mode)
+    st.write("Context version:",st.session_state.niche_context_version)
+    st.write("Active merchant:",st.session_state.niche_active_merchant)
+    st.write("Selected order:",st.session_state.niche_selected_order)
+    if st.session_state.niche_order_data:
+        st.write("Order detail fetched by Python:")
+        st.json({k:v for k,v in st.session_state.niche_order_data.items() if k!="buyer_display"})
+        st.write("Evidence records:",len(st.session_state.niche_evidence or []))
+    if st.session_state.niche_dashboard:
+        st.write("Dashboard/read resources fetched:",list(st.session_state.niche_dashboard.keys()))
