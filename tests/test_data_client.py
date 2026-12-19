@@ -198,20 +198,19 @@ def test_captured_mock_fixtures_have_two_merchants_and_four_demo_orders():
 
 def test_live_auth_context_uses_me_and_merchants_and_sets_allowlist():
     me=Mock(status_code=200)
-    me.json.return_value={"user_id":"USR-004","role":"ACCOUNTANT","merchants":[{"merchant_id":"MCH-011"}]}
+    me.json.return_value={"user_id":"USR-004","display_name":"Accountant 011","role":"ACCOUNTANT","merchants":[{"merchant_id":"MCH-011","merchant_name":"Denim Dust Studio","role":"ACCOUNTANT"}]}
     me.raise_for_status.return_value=None
-    merchants=Mock(status_code=200)
-    merchants.json.return_value=[{"merchant_id":"MCH-011","role":"ACCOUNTANT"}]
-    merchants.raise_for_status.return_value=None
     session=Mock()
-    session.get.side_effect=[me,merchants]
+    session.get.side_effect=[me]
     client=DataClient(mode="api",session=session,bearer_token="session-token")
     context=client.authenticate_context()
     assert context["user_id"]=="USR-004"
+    assert context["display_name"]=="Accountant 011"
+    assert context["merchants"]==[{"merchant_id":"MCH-011","merchant_name":"Denim Dust Studio","role":"ACCOUNTANT"}]
     assert client.allowed_merchant_ids=={"MCH-011"}
     with pytest.raises(DataAccessDeniedError):
         client.get_merchant_summary("MCH-018")
-    assert session.get.call_count==2
+    assert session.get.call_count==1
 
 
 def test_error_code_is_preserved_for_backend_error_responses():

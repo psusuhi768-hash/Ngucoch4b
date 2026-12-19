@@ -31,7 +31,7 @@ def test_unverified_llm_explanation_is_not_rendered_in_browser():
 
 def test_us06_uses_backend_display_and_checker_availability_fields():
     html=(ROOT/"frontend"/"index.html").read_text(encoding="utf-8")
-    assert "displayStatus:p.display_status || backendStatus" in html
+    assert "const displayStatus = proposal && typeof proposal.display_status === \"string\" && proposal.display_status" in html
     assert "l2CheckerAvailable:typeof p.l2_checker_available==='boolean'?p.l2_checker_available:null" in html
     assert "eligibleL2CheckerCount:Number.isInteger(p.eligible_l2_checker_count)?p.eligible_l2_checker_count:null" in html
     assert "order.displayStatus === 'PENDING_SECOND_APPROVER'" in html

@@ -1,0 +1,19 @@
+{
+  "method": "GET",
+  "path": "/api/v1/me",
+  "status_code": 200,
+  "request_body": null,
+  "response": {
+    "user_id": "USR-001",
+    "display_name": "Accountant 018",
+    "role": "ACCOUNTANT",
+    "merchants": [
+      {
+        "merchant_id": "MCH-018",
+        "merchant_name": "Organic Góc Bếp",
+        "role": "ACCOUNTANT"
+      }
+    ],
+    "expires_at": "2026-12-14T15:04:48.921154+00:00"
+  }
+}
