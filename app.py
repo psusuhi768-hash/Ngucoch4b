@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from frontend_bridge import normalize_bridge_event, event_matches_context
 from agent.investigator import investigate_order
 from agent.pii_masking import mask_text
+from services.authorization import list_consents_for_authenticated_role, is_authenticated_owner
 from services.data_client import (
     DataClient, DataClientError, DataAuthenticationError, DataAccessDeniedError,
     DataNotFoundError, DataValidationError
@@ -33,9 +34,10 @@ def reset_context():
     keys=("niche_selected_order","niche_order_data","niche_evidence","niche_ai_result",
           "niche_proposal_selection","niche_dashboard","niche_filters","niche_consent",
           "niche_pending_request_ids","niche_last_event_id","niche_event_ack_cache","niche_export_artifact","niche_rm_diagnostics",
-          "niche_ai_chat","niche_ai_context","niche_proposal_data","niche_consent_data","niche_filters")
+          "niche_ai_chat","niche_ai_context","niche_proposal_data","niche_consent_data")
     for key in keys:
         st.session_state.pop(key,None)
+    # Recreate keys consumed downstream after a context reset.
     for key in ("niche_dashboard", "niche_selected_order", "niche_order_data", "niche_evidence", "niche_ai_result"):
         st.session_state[key] = None
     st.session_state.niche_processed_event_ids=[]
@@ -256,7 +258,7 @@ def process_event(raw):
                 "cash_alerts":client.list_cash_alerts(active),
                 "channel_recommendations":client.get_channel_recommendations(active) if mode_is_live(client) else [],
                 "proposals":client.list_proposals(active),
-                "consents":client.list_consents(active) if mode_is_live(client) else [],
+                "consents":list_consents_for_authenticated_role(client, mode=st.session_state.niche_mode, context=st.session_state.niche_context, merchant_id=active),
                 "audit":client.list_audit(active) if mode_is_live(client) else [],
             }
             return {"event_id":event["event_id"],"status":"SUCCESS","message":"Read views refreshed from selected data mode."}
@@ -318,12 +320,16 @@ def process_event(raw):
             return {"event_id":event["event_id"],"status":"SUCCESS","message":f"Backend accepted {action}; proposal state and audit refreshed."}
         if event["event_type"]=="grant_consent":
             if not mode_is_live(client): raise DataValidationError("Consent writes are disabled in Mock Preview.")
+            if not is_authenticated_owner(st.session_state.niche_context, active):
+                return {"event_id":event["event_id"],"status":"ERROR","message":"Consent grant requires an authenticated OWNER merchant grant."}
             result=client.grant_consent(active,consent_text_version=event["consent_text_version"],data_scope=event["data_scope"],expiry=event["expiry"])
             st.session_state.niche_dashboard["consents"]=client.list_consents(active)
             st.session_state.niche_dashboard["audit"]=client.list_audit(active)
             return {"event_id":event["event_id"],"status":"SUCCESS","message":"Backend consent grant recorded; consent and audit refreshed."}
         if event["event_type"]=="withdraw_consent":
             if not mode_is_live(client): raise DataValidationError("Consent writes are disabled in Mock Preview.")
+            if not is_authenticated_owner(st.session_state.niche_context, active):
+                return {"event_id":event["event_id"],"status":"ERROR","message":"Consent withdrawal requires an authenticated OWNER merchant grant."}
             client.withdraw_consent(active,event["consent_id"])
             st.session_state.niche_dashboard["consents"]=client.list_consents(active)
             st.session_state.niche_dashboard["audit"]=client.list_audit(active)
@@ -384,7 +390,7 @@ if st.session_state.niche_context and st.session_state.niche_active_merchant and
             "cash_alerts":c.list_cash_alerts(mid),
             "channel_recommendations":c.get_channel_recommendations(mid) if mode_is_live(c) else [],
             "proposals":c.list_proposals(mid),
-            "consents":c.list_consents(mid) if mode_is_live(c) else [],
+            "consents":list_consents_for_authenticated_role(c, mode=st.session_state.niche_mode, context=st.session_state.niche_context, merchant_id=mid),
             "audit":c.list_audit(mid) if mode_is_live(c) else [],
         }
     except DataClientError as exc:
@@ -422,6 +428,9 @@ component_value=component(
         "context_version":st.session_state.niche_context_version,
         "merchant_id":st.session_state.niche_active_merchant,
         "role":grant.get("role") or ctx.get("role"),
+        "actor_user_id":ctx.get("user_id"),
+        "actor_display_name":ctx.get("display_name"),
+        "merchant_name":grant.get("merchant_name"),
         "ui_payload":ui_payload,
         "snapshot_label":(
             "Mock Preview · synthetic captured fixtures loaded from Data Client; no live authorization"

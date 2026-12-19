@@ -196,8 +196,13 @@ class DataClient:
             me["context_type"]="RM_READ_ONLY"
             self.actor_context=me
             return me
-        allowed=self._api_records(self._request("GET","/api/v1/merchants"),"merchant grants")
-        ids={m.get("merchant_id") for m in allowed if isinstance(m.get("merchant_id"),str)}
+        # API v2.1 /me is the authenticated source of actor identity and merchant grants.
+        # Do not replace these grants with a separately fetched merchant catalogue.
+        allowed=me.get("merchants")
+        if not isinstance(allowed,list):
+            raise DataAccessDeniedError("Authenticated /me response has no merchant grants.")
+        allowed=[m for m in allowed if isinstance(m,dict) and isinstance(m.get("merchant_id"),str)]
+        ids={m["merchant_id"] for m in allowed}
         if not ids: raise DataAccessDeniedError("Authenticated session has no merchant access.")
         self.allowed_merchant_ids=ids
         me["merchants"]=allowed

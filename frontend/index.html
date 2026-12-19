@@ -548,7 +548,8 @@
       consentSubTab: 'gate',   // gate | rm_view | audit
       consentCheckboxChecked: false,
       hasUnsavedDraft: false,
-      liveMode: false
+      liveMode: false,
+      authenticatedActor: null
     };
 
     function getMerchant() {
@@ -556,6 +557,9 @@
     }
 
     function getRoleObj() {
+      if (state.liveMode && state.authenticatedActor) {
+        return { id: state.authenticatedActor.userId || 'N/A', name: state.authenticatedActor.displayName || state.authenticatedActor.userId || 'Authenticated user', label: state.activeRole, initials: 'AU', color: 'bg-slate-800' };
+      }
       return ROLES[state.activeRole];
     }
 
@@ -740,7 +744,7 @@
             <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm">
               <div class="text-xs font-medium text-slate-500">Order Match Rate</div>
               <div class="text-xl font-bold text-emerald-700 mt-1.5 tabular-nums">${k.matchRate == null ? 'N/A' : k.matchRate + '%'}</div>
-              <div class="text-xs text-slate-500 mt-1 tabular-nums">${k.matchedOrders == null || k.totalOrders == null ? 'Coverage unavailable' : k.matchedOrders + ' / ' + k.totalOrders + ' sales orders matched'}</div>
+              <div class="text-xs text-slate-500 mt-1 tabular-nums">${k.matchedOrders == null || k.matchRateDenominator == null ? 'Coverage unavailable' : k.matchedOrders + ' / ' + k.matchRateDenominator + ' eligible orders matched (of ' + (k.totalOrders == null ? 'N/A' : k.totalOrders) + ' total)'}</div>
             </div>
             <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm">
               <div class="text-xs font-medium text-slate-500">Open Exposure (Unresolved)</div>
@@ -851,8 +855,9 @@
     // 5. SCREEN 2: ACTION QUEUE
     // =========================================================================
     function renderPriorityBadge(priority) {
-      const p = PRIORITY_META[priority] || PRIORITY_META[4];
-      const label = typeof priority === 'string' ? priority : (priority == null ? 'Not assigned' : p.label);
+      const priorityRank = ({P1:1,HIGH:1,P2:2,MEDIUM:2,P3:3,LOW:3,P4:4,NONE:4})[String(priority ?? '').toUpperCase()] || (Number.isInteger(priority) ? priority : 4);
+      const p = PRIORITY_META[priorityRank] || PRIORITY_META[4];
+      const label = priority == null ? 'Not assigned' : (typeof priority === 'string' && !/^P[1-4]$/i.test(priority) && !['HIGH','MEDIUM','LOW','NONE'].includes(priority.toUpperCase()) ? priority : p.label);
       return `
         <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${p.bg} ${p.text} ${p.border} whitespace-nowrap">
           <i data-lucide="${p.icon}" class="w-3.5 h-3.5 shrink-0"></i>
@@ -908,10 +913,15 @@
       }
 
       // Strict Deterministic Sorting: Priority asc -> Days Overdue desc -> abs(amountVnd) desc
+      const groupRank = (o) => ({G1:1,G2:2,G3:3,G4:4}[String(o.queueGroup || '').toUpperCase()] ||
+        ({P1:1,HIGH:1,P2:2,MEDIUM:2,P3:3,LOW:3,P4:4,NONE:4}[String(o.priority ?? '').toUpperCase()] || 99));
       list.sort((a, b) => {
-        if (a.priority !== b.priority) return a.priority - b.priority;
-        if (b.daysOverdue !== a.daysOverdue) return b.daysOverdue - a.daysOverdue;
-        return Math.abs(b.amountVnd) - Math.abs(a.amountVnd);
+        const ga=groupRank(a), gb=groupRank(b);
+        if (ga !== gb) return ga - gb;
+        const da=Number.isFinite(Number(a.daysOverdue))?Number(a.daysOverdue):-1;
+        const db=Number.isFinite(Number(b.daysOverdue))?Number(b.daysOverdue):-1;
+        if (db !== da) return db - da;
+        return Math.abs(Number(b.openExposureVnd ?? b.amountVnd ?? 0)) - Math.abs(Number(a.openExposureVnd ?? a.amountVnd ?? 0));
       });
 
       const subTabs = [
@@ -1010,6 +1020,12 @@
     // =========================================================================
     // 6. SCREEN 3: ORDER DETAIL & AI INVESTIGATION WORKSPACE
     // =========================================================================
+  function isSelfApprovalBlocked(order, actorId) {
+    if (!order || !actorId) return false;
+    const pendingL2 = order.backendStatus === "PENDING_L2" || order.state === "Pending L2" || order.displayStatus === "PENDING_SECOND_APPROVER";
+    return pendingL2 && !!order.approver1Id && order.approver1Id === actorId;
+  }
+
     function renderDetail() {
       const m = getMerchant();
       const order = m.orders.find(o => o.orderId === state.selectedOrderId) || m.orders[0];
@@ -1018,7 +1034,7 @@
 
       const roleObj = getRoleObj();
       const requiresL2 = needsL2(order);
-      const isSameApproverBlocked = !state.liveMode && (order.state === 'Pending L2' || order.state === 'PENDING_SECOND_APPROVER') && order.approver1Id === roleObj.id;
+      const isSameApproverBlocked = isSelfApprovalBlocked(order, roleObj.id);
       const isRM = state.activeRole === 'VPBANK_RM';
 
       const confidenceKey = String(order.confidence || 'UNKNOWN').toUpperCase();
@@ -1055,7 +1071,7 @@
               <h1 class="text-xl font-bold font-mono text-slate-900">${order.orderId}</h1>
               ${renderPriorityBadge(order.priority)}
               ${renderStatePill(order.state)}
-              <span class="text-xs font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded border border-slate-200">proposal_version: v${order.proposalVersion}</span>
+              <span class="text-xs font-mono bg-slate-100 text-slate-600 px-2 py-0.5 rounded border border-slate-200">proposal_version: ${order.proposalVersion == null ? 'N/A' : `v${order.proposalVersion}`}</span>
             </div>
             <div class="text-xs text-slate-500">
               Merchant: <strong class="text-slate-800">${m.id}</strong> · Impacts Books: <strong class="${order.impactsBooks ? 'text-purple-700' : 'text-slate-700'}">${order.impactsBooks ? 'true (L2 Mandatory)' : 'false'}</strong>
@@ -1111,7 +1127,7 @@
               <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
                   <h2 class="text-sm font-bold text-slate-900">Cross-Source Evidence</h2>
-                  <span class="text-[11px] text-slate-500">${order.evidenceRows.length} tables reconciled</span>
+                  <span class="text-[11px] text-slate-500">${order.evidenceRows.length} evidence records · ${new Set(order.evidenceRows.map(ev => ev.table).filter(Boolean)).size} source tables</span>
                 </div>
                 <div class="overflow-x-auto">
                   <table class="w-full text-left text-xs">
@@ -1272,7 +1288,7 @@
                   ${isSameApproverBlocked ? `
                     <div class="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-800 flex items-center gap-2">
                       <i data-lucide="ban" class="w-4 h-4 text-red-600 shrink-0"></i>
-                      <span><strong>Self-Approval Blocked:</strong> You approved L1 (${roleObj.id}). Switch role in Top Bar to a different user (Owner — USR-OWN-01) for L2 approval.</span>
+                      <span><strong>Self-Approval Blocked:</strong> This authenticated actor approved L1 (${roleObj.id}). Sign in with a different Backend-authorized Checker account; changing the browser role cannot change identity.</span>
                     </div>
                   ` : ''}
 
@@ -1286,7 +1302,7 @@
                       ${order.proposalCount === 0 && !order.isSystemNoAction && ['CLAIM','REFUND','JOURNAL_CORRECTION'].includes(order.actionType) ? `
                         <button type="button" data-action="create_proposal" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-indigo-700 hover:bg-indigo-800 text-white">Create Backend Proposal</button>
                       ` : ''}
-                      ${order.proposalCount === 0 && !order.isSystemNoAction && order.backendStatus !== 'MATCHED' ? `
+                      ${order.proposalCount === 0 && !order.isSystemNoAction && order.orderStatus !== 'MATCHED' ? `
                         <button type="button" data-action="mark_no_action" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300">Propose Mark No Action</button>
                       ` : ''}
                       ${order.state === 'Proposed' && order.proposalId && Number(order.proposalVersion) > 1 ? `
@@ -1469,7 +1485,7 @@
                 <p class="text-xs text-slate-500 mt-0.5">Strict Owner-only opt-in gate. Default unchecked. Revocable anytime.</p>
               </div>
               <span class="px-3 py-1 rounded-full text-xs font-bold border ${isGranted ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}">
-                Status: ${m.consent.displayStatus || m.consent.status}
+                Status: ${isOwner ? (m.consent.displayStatus || m.consent.status) : 'Owner access required'}
               </span>
             </div>
 
@@ -1497,7 +1513,7 @@
             ${!isOwner ? `
               <div class="rounded-lg bg-slate-100 border border-slate-200 px-4 py-3 text-xs text-slate-700 flex items-center gap-2">
                 <i data-lucide="lock" class="w-4 h-4 text-slate-500 shrink-0"></i>
-                <span>Only <strong>Owner (Checker)</strong> can grant or withdraw consent. Switch role to <strong>Owner (Checker)</strong> in the Top Bar to test this gate.</span>
+                <span>Only an authenticated <strong>OWNER merchant grant</strong> can read, grant or withdraw consent. Sign in with an authorized Owner account; browser role switching cannot elevate permissions.</span>
               </div>
             ` : isGranted ? `
               <div class="flex items-center justify-between pt-2">
@@ -1826,7 +1842,13 @@
           btn.addEventListener('click', () => { state.queueSubTab = btn.getAttribute('data-qtab'); renderApp(); });
         });
         const searchEl = document.getElementById('queue-search');
-        if (searchEl) searchEl.addEventListener('input', (e) => { state.queueSearch = e.target.value; renderApp(); });
+        if (searchEl) searchEl.addEventListener('input', (e) => {
+          const value=e.target.value, start=e.target.selectionStart, end=e.target.selectionEnd;
+          state.queueSearch=value;
+          renderApp();
+          const next=document.getElementById('queue-search');
+          if (next) { next.focus(); try { next.setSelectionRange(start,end); } catch (_) {} }
+        });
         const chanEl = document.getElementById('queue-channel');
         if (chanEl) chanEl.addEventListener('change', (e) => { state.queueChannelFilter = e.target.value; renderApp(); });
         main.querySelectorAll('[data-open-order]').forEach(el => {
@@ -2066,6 +2088,40 @@
     }
   }, true);
 
+  // API v2.1 summary.ageing_buckets is an OBJECT keyed by bucket name.
+  // UNKNOWN is preserved and never folded into overdue/non-overdue buckets.
+  function mapAgeingBuckets(ageingBuckets) {
+    if (!ageingBuckets || typeof ageingBuckets !== "object" || Array.isArray(ageingBuckets)) return [];
+    const entries = Object.entries(ageingBuckets).filter(([, value]) => value && typeof value === "object" && !Array.isArray(value));
+    const total = entries.reduce((sum, [, value]) => sum + Math.abs(Number(value.exposure_vnd ?? 0)), 0);
+    return entries.map(([bucket, value]) => {
+      const amount = value.exposure_vnd == null ? null : Number(value.exposure_vnd);
+      const unknown = String(bucket).toUpperCase() === "UNKNOWN";
+      return {
+        bucket: unknown ? "Unknown Ageing" : String(bucket),
+        bucketKey: String(bucket).toUpperCase(),
+        orders: value.order_count ?? null,
+        amount,
+        pct: total > 0 && amount != null ? Math.round(Math.abs(amount) / total * 1000) / 10 : 0,
+        isUnknown: unknown,
+        tone: unknown ? "text-amber-700" : "text-slate-700",
+        bar: unknown ? "bg-amber-500" : "bg-slate-400"
+      };
+    });
+  }
+
+  function mapCanonicalOrderStatuses(proposal, order) {
+    const backendStatus = proposal && typeof proposal.status === "string" ? proposal.status : null;
+    const orderStatus = order && typeof order.status === "string" ? order.status : null;
+    const displayStatus = proposal && typeof proposal.display_status === "string" && proposal.display_status
+      ? proposal.display_status : backendStatus;
+    return { backendStatus, orderStatus, displayStatus };
+  }
+
+  function shouldDisablePrototypeControls(mode) {
+    return mode !== "api";
+  }
+
   function applyLiveState(payload) {
     if (!payload || !["api","mock"].includes(payload.mode) || !payload.merchant_id || !payload.dashboard) return;
     try {
@@ -2085,16 +2141,23 @@
         const found=sourceOrders.some(o=>o.order_id===selected.order_id);
         sourceOrders=found?sourceOrders.map(o=>o.order_id===selected.order_id?Object.assign({},o,selected):o):[...sourceOrders,selected];
       }
+      const watchRows=Array.isArray(d.watchlist)?d.watchlist:[];
+      const mergedRows=new Map();
+      [...sourceOrders,...watchRows].forEach(o=>{ if(o && o.order_id) mergedRows.set(o.order_id,Object.assign({},mergedRows.get(o.order_id)||{},o)); });
+      sourceOrders=[...mergedRows.values()];
       let queueRows=Array.isArray(d.exceptions)&&d.exceptions.length?d.exceptions:sourceOrders.filter(o=>o.status!=="MATCHED");
+      const queueIds=new Set(queueRows.map(o=>o.order_id));
+      watchRows.forEach(o=>{ if(o && o.order_id && !queueIds.has(o.order_id)) { queueRows.push(o); queueIds.add(o.order_id); } });
       if (selected && !queueRows.some(o=>o.order_id===selected.order_id)) queueRows=[...queueRows,selected];
       m.id=mid;
-      m.name=safeText(summary.merchant_name || summary.name || mid);
+      m.name=safeText(payload.merchant_name || mid);
       m.segment=safeText(summary.segment || "Merchant");
       m.kpis={
         expectedRevenue:summary.expected_revenue_vnd ?? null,
         actualRevenue:summary.actual_received_vnd ?? null,
         matchRate:summary.match_rate_pct ?? null,
         matchedOrders:summary.matched_orders ?? null,
+        matchRateDenominator:summary.match_rate_denominator ?? null,
         totalOrders:summary.total_orders ?? null,
         openExposure:summary.open_exposure_vnd ?? null,
         effectiveFeeRate:summary.effective_fee_pct ?? null,
@@ -2106,7 +2169,15 @@
         varianceVnd:d.cash_alerts[0].difference_vnd ?? d.cash_alerts[0].variance_vnd ?? null,
         message:safeText(d.cash_alerts[0].message || "Internal operational review only; no third-party claim.")
       }:null;
-      m.channelExposure=[]; m.ageing=[]; m.nonSalesCredits=[];
+      const channelRows=Array.isArray(d.channels)?d.channels:[];
+      const channelTotal=channelRows.reduce((sum,c)=>sum+Math.abs(Number(c.open_exposure_vnd ?? c.net_exposure_vnd ?? 0)),0);
+      m.channelExposure=channelRows.map(c=>({name:safeText(c.channel || "N/A"),amount:c.open_exposure_vnd ?? c.net_exposure_vnd ?? null,
+        pct:channelTotal>0?Math.round(Math.abs(Number(c.open_exposure_vnd ?? c.net_exposure_vnd ?? 0))/channelTotal*100):0,
+        color:'bg-emerald-600'}));
+      m.ageing=mapAgeingBuckets(summary.ageing_buckets);
+      m.nonSalesCredits=[];
+      const nonSales=summary.non_sales_credits_vnd;
+      if(nonSales!==null && nonSales!==undefined) m.nonSalesCredits.push({id:'AGGREGATE',date:summary.as_of_date||'N/A',narrative:'Backend aggregate — non-sales credits (not transaction-level detail)',amount:nonSales,classification:'AGGREGATE',flag:'Excluded from Sales KPI'});
       const consentRows=Array.isArray(d.consents)?d.consents:[];
       const consent=consentRows.length?consentRows[consentRows.length-1]:{};
       const consentExpiry=consent.expiry || null;
@@ -2131,14 +2202,19 @@
         const root=safeText(o.root_cause_code);
         const status=safeText(o.status);
         const action=safeText(o.action_type || "NO_ACTION_WAIT");
-        const backendStatus=p.status || null;
+        const {backendStatus, orderStatus, displayStatus}=mapCanonicalOrderStatuses(p, o);
         const proposalStatus=({PROPOSED:"Proposed",PENDING_L1:"Pending L1",PENDING_L2:"Pending L2",APPROVED:"Approved (Ready for Manual Execution)",REJECTED:"Rejected",EXECUTED:"Executed",CLOSED_NO_ACTION:"Closed — No Action"})[backendStatus] || "Not proposed";
         const approvals=Array.isArray(p.approvals)?p.approvals:[];
         const l1=approvals.find(a=>Number(a.approval_level)===1 && a.proposal_version===p.proposal_version);
         const l2=approvals.find(a=>Number(a.approval_level)===2 && a.proposal_version===p.proposal_version);
-        const evidenceRows=ev.map(e=>({table:safeText(e.source_table),recordId:safeText(e.record_id),status:e.source_found===true?"SOURCE_VERIFIED":"NOT_VERIFIED",date:safeText(e.source_values && (e.source_values.updated_at || e.source_values.posted_at || e.source_values.booking_date)),amount:"N/A"}));
+        const evidenceRows=ev.map(e=>{
+          const values=e.source_values && typeof e.source_values==='object'?e.source_values:{};
+          const facts=e.facts && typeof e.facts==='object'?e.facts:{};
+          const amount=values.amount_vnd ?? values.net_vnd ?? values.fee_vnd ?? values.customer_payable_vnd ?? facts.amount_vnd ?? facts.net_vnd ?? facts.fee_vnd ?? facts.customer_payable_vnd ?? null;
+          return {table:safeText(e.source_table),recordId:safeText(e.record_id),status:e.source_found===true?"SOURCE_VERIFIED":"NOT_VERIFIED",date:safeText(values.updated_at || values.posted_at || values.booking_date),amount:amount===null?"N/A":formatVND(amount)};
+        });
         return {
-          orderId:safeText(o.order_id), id:safeText(o.order_id), priority:o.priority ?? "Not assigned",
+          orderId:safeText(o.order_id), id:safeText(o.order_id), priority:o.priority ?? "Not assigned", queueGroup:o.queue_group ?? null,
           secondaryTags:root==="N/A"?[]:[root], channel:safeText(o.provider || o.channel || "N/A"),
           amountVnd:o.action_amount_vnd ?? null, openExposureVnd:o.open_exposure_vnd ?? null,
           daysOverdue:o.overdue_days ?? null, approvalLevels:o.approval_levels ?? null,
@@ -2146,8 +2222,8 @@
           isCashInternal:action==="INTERNAL_CASH_REVIEW" || status==="OPERATIONAL_ALERT",
           isLowConfidence:String(o.confidence_level||"").toUpperCase()==="LOW" || o.insufficient_data===true,
           confidence:safeText(o.confidence_level || "UNKNOWN"), actionType:action, actionLabel:action,
-          state:proposalStatus, backendStatus, proposalId:p.proposal_id || null, proposalCount:orderProposals.length, proposalVersion:p.proposal_version ?? null,
-          displayStatus:p.display_status || backendStatus,
+          state:proposalStatus, backendStatus, orderStatus, proposalId:p.proposal_id || null, proposalCount:orderProposals.length, proposalVersion:p.proposal_version ?? null,
+          displayStatus,
           l2CheckerAvailable:typeof p.l2_checker_available==='boolean'?p.l2_checker_available:null,
           eligibleL2CheckerCount:Number.isInteger(p.eligible_l2_checker_count)?p.eligible_l2_checker_count:null,
           canApproveL1:p.can_approve_l1===true, canApproveL2:p.can_approve_l2===true,
@@ -2164,7 +2240,7 @@
               ? payload.investigation.evidence_refs.map(ref=>ev.find(e=>e.evidence_ref===ref)).filter(Boolean)
               : ev).map(e=>({id:e.evidence_ref,source:e.source_table,date:(e.source_values && (e.source_values.updated_at || e.source_values.posted_at || e.source_values.booking_date)) || "Nguồn Backend",amount:"Đã xác minh"})),
             draftTitle:"Draft status",draftBody:"No external action has been executed. Any proposal must be created and approved through the backend governance workflow."},
-          evidenceRows, backendStatus:status, rootCauseCode:o.root_cause_code ?? null,
+          evidenceRows, rootCauseCode:o.root_cause_code ?? null,
           expectedNetVnd:o.expected_net_vnd ?? null, differenceVnd:o.difference_vnd ?? null,
           confidenceMissingSources:Array.isArray(o.missing_or_ambiguous_evidence)?o.missing_or_ambiguous_evidence:[],
           evidenceRefs:(payload.investigation && payload.investigation.order_id===o.order_id && Array.isArray(payload.investigation.evidence_refs)) ? payload.investigation.evidence_refs : ev.map(e=>e.evidence_ref).filter(Boolean),
@@ -2191,6 +2267,7 @@
       state.merchants[mid]=m;
       state.activeMerchantId=mid;
       state.liveMode=payload.mode === "api";
+      state.authenticatedActor=state.liveMode?{userId:payload.actor_user_id||null,displayName:payload.actor_display_name||null}:null;
       if (payload.role) {
         const r=String(payload.role).toUpperCase();
         state.activeRole=(r==="OWNER"?"OWNER":r==="RM"||r==="VPBANK_RM"?"VPBANK_RM":"ACCOUNTANT");
@@ -2218,7 +2295,7 @@
     heading.style.cssText = "font-size:16px;font-weight:700;margin-bottom:10px";
     panel.appendChild(heading);
     const note = document.createElement("p");
-    note.textContent = "This panel displays Python-fetched data. The surrounding PO prototype cards remain visual prototype content until each field is mapped and accepted.";
+    note.textContent = payload.mode === "api" ? "Live values below are bound to the authenticated Backend session; unavailable fields are shown as N/A." : "Mock Preview uses synthetic fixtures only and is not an authenticated merchant session.";
     note.style.cssText = "font-size:12px;color:#64748b;margin-bottom:12px";
     panel.appendChild(note);
     if (payload.mode === "api" && payload.merchant_id) {
@@ -2271,8 +2348,10 @@
       addText("Difference (VND)", o.difference_vnd);
       addText("Expected net (VND)", o.expected_net_vnd);
       addText("Expected payout date", o.expected_payout_date);
-      addText("Evidence records", Array.isArray(payload.evidence) ? payload.evidence.length : null);
-      (Array.isArray(payload.evidence) ? payload.evidence : []).forEach((e, i) => {
+      const evidenceRecords=Array.isArray(payload.evidence)?payload.evidence:[];
+      addText("Evidence records", evidenceRecords.length);
+      addText("Distinct source tables", new Set(evidenceRecords.map(e=>e.source_table).filter(Boolean)).size);
+      evidenceRecords.forEach((e, i) => {
         addText("Evidence " + (i + 1), [e.evidence_ref || e.record_id || "Unknown source", e.source_found === true ? "Source found" : "Not verified"].join(" · "));
       });
     }
@@ -2287,10 +2366,11 @@
   }
 
   window.addEventListener("message", function (event) {
-    if (event.source !== window.parent || !event.data || typeof event.data !== "object") return;
+    if (event.source !== window.parent || !event.data || typeof event.data !== "object" || Array.isArray(event.data)) return;
     if (event.data.type !== "streamlit:render") return;
-    const args = event.data.args || {};
-    if (args.bridge_config && typeof args.bridge_config === "object") {
+    const args = event.data.args;
+    if (!args || typeof args !== "object" || Array.isArray(args)) return;
+    if (args.bridge_config && typeof args.bridge_config === "object" && !Array.isArray(args.bridge_config)) {
       config = Object.assign(config, args.bridge_config);
       if (lastContextVersion !== Number(config.context_version || 0)) {
         state.merchants={}; state.selectedOrderId=null; state.queueSearch=""; state.queueChannelFilter="ALL";
@@ -2323,7 +2403,7 @@
             main.appendChild(notice);
           }
         } else {
-          if (config.mode === "api") applyLiveState(Object.assign({},config.ui_payload,{role:config.role}));
+          if (config.mode === "api") applyLiveState(Object.assign({},config.ui_payload,{role:config.role,actor_user_id:config.actor_user_id,actor_display_name:config.actor_display_name,merchant_name:config.merchant_name}));
           renderVerifiedBackendPanel(config.ui_payload);
         }
       }
@@ -2344,12 +2424,15 @@
       }
       statusBanner.textContent = config.snapshot_label || "Backend data mode not confirmed";
     }
-    document.querySelectorAll('[data-action], #btn-grant-consent, #btn-withdraw-consent, #btn-rm-log-access, #consent-checkbox').forEach(function (el) {
-      el.disabled = true;
-      el.setAttribute("aria-disabled", "true");
-      el.setAttribute("data-demo-preview", "true");
-      el.title = "Demo Preview only — backend action is not implemented in this integration checkpoint.";
-    });
+    // Keep prototype-only controls inert in Mock Preview; never disable authenticated Live API controls.
+    if (shouldDisablePrototypeControls(config.mode)) {
+      document.querySelectorAll('[data-action], #btn-grant-consent, #btn-withdraw-consent, #btn-rm-log-access, #consent-checkbox').forEach(function (el) {
+        el.disabled = true;
+        el.setAttribute("aria-disabled", "true");
+        el.setAttribute("data-demo-preview", "true");
+        el.title = "Mock Preview only — backend writes are disabled in this mode.";
+      });
+    }
     const ack = args.bridge_ack;
     if (ack && ack.context_version === Number(config.context_version || 0) && ack.event_id && ack.event_id !== lastAckId) {
       lastAckId = ack.event_id;
