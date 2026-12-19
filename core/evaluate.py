@@ -8,6 +8,7 @@ import pandas as pd
 from core import data_loader as dl
 from core.reporting_rules import business_ageing, queue_group
 from core.evidence import build_evidence
+from core.cash_review import direct_cash_review
 from core.forecast import AS_OF_DATE, forecast_order, calculate_expected_net, select_contract, calculate_expected_payout_date, calculate_grace_deadline
 from core.reconcile import (
     match_payments, reconcile_refund, reconcile_cod, reconcile_bank_order,
@@ -164,6 +165,23 @@ def _evaluate_primary(merchant_id, order_id, data):
                 return finding('CASH_DRAWER_SHORT', 'OPERATIONAL_ALERT', amount, 'INTERNAL_CASH_REVIEW', amount)
         result['review_reason'] = 'Overlapping or incomplete chargeback/cash evidence'
         return result
+    # Direct CASH has no provider payout. Match against daily drawer AND order books.
+    # Preserve the existing operational shortage anchor and overlap precedence above.
+    cash_only = not related.empty and related['method_code'].eq('CASH').all()
+    def cash_review():
+        reason, refs, verified_cash = direct_cash_review(
+            order, related, refund, forecast, bank, scoped, AS_OF_DATE)
+        for table, ids in refs:
+            evidence(table, ids)
+        result.update(expected_payout_date=None, grace_deadline=None)
+        if reason is not None:
+            result['review_reason'] = reason
+            return result
+        result.update(actual_received_vnd=verified_cash, difference_vnd=0,
+                      confidence_reason='CASH: merchant/day drawer balanced; order payment, AR and GL reconcile')
+        return finding('NONE', 'MATCHED', 0, None, priority='NONE')
+    if cash_only and full_capture and not bank['has_settlement']:
+        return cash_review()
     if expected is None:
         # Partial captures are not treated as successful full captures by forecast.
         partial = related[related['status']=='partial']
@@ -219,7 +237,7 @@ def _evaluate_primary(merchant_id, order_id, data):
                           confidence_level='MEDIUM', review_reason='Candidate only; confirm attribution before approval')
             result['findings'] = [{'root_cause_code': 'TRANSFER_UNMATCHED', 'open_exposure_vnd': None,
                                    'action_type': None, 'action_amount_vnd': None}]
-        return result
+        return cash_review() if cash_only and not bank['has_settlement'] and result['root_cause_code'] is None else result
     if (order['fulfillment_status']=='cancelled' and refund['capture_count']==1
             and refund['capture_difference_vnd']==0 and refund['refunded_amount_vnd']==0
             and actual==expected and expected>0 and bank['refund_vnd']==0):
@@ -251,7 +269,7 @@ def _evaluate_primary(merchant_id, order_id, data):
                 evidence('ar_subledger', [order_id], {'bank_booked_vnd': booked_bank})
             return finding('DUPLICATE_CAPTURE', 'DUPLICATE_CAPTURE', expected-actual,
                            'PROPOSE_REFUND', refund['customer_money_due_vnd'], impacts_books)
-        return result
+        return cash_review() if cash_only and not bank['has_settlement'] else result
     cod = reconcile_cod(order_id, orders, payments, scoped['contracts'], scoped['cod'])
     if cod is not None and bank['bank_order_status'] == 'NO_SETTLEMENT':
         evidence('cod_shipments', cod['shipment_ids'], {'pending_net_vnd': cod['pending_net_vnd']})
@@ -355,7 +373,7 @@ def _evaluate_primary(merchant_id, order_id, data):
                     and _number(book['bank_booked_vnd']) == actual and bank['penalty_vnd']==0
                     and bank['refund_vnd']==0 and bank['adjustment_vnd']==0):
                 return finding('FEE_OVERCHARGE', 'MONEY_AT_RISK', fee_excess, 'PREPARE_PROVIDER_CLAIM', fee_excess)
-    return result
+    return cash_review() if cash_only and not bank['has_settlement'] else result
 
 
 def evaluate_merchant(merchant_id, data):
@@ -390,7 +408,15 @@ def evaluate_order(merchant_id, order_id, data):
     missing = [f"{e['source_table']}:{e['record_id']}" for e in r['evidence'] if not e['source_found']]
     r['missing_or_ambiguous_evidence'] = missing
     if missing or signals:
-        r.update(insufficient_data=True,status='NEEDS_REVIEW',review_reason='Missing/ambiguous evidence or overlapping money signals')
+        reason = 'Missing/ambiguous evidence or overlapping money signals'
+        if (r.get('review_reason') or '').startswith('CASH:'):
+            reason = r['review_reason'] + '; ' + reason
+        elif (r.get('confidence_reason') or '').startswith('CASH:'):
+            # Never retain a positive cash conclusion if source verification fails.
+            r.update(root_cause_code=None, findings=[], is_exception=None,
+                     actual_received_vnd=None, difference_vnd=None, priority_group='NEEDS_REVIEW')
+            code = None
+        r.update(insufficient_data=True,status='NEEDS_REVIEW',review_reason=reason)
     if r['insufficient_data']:
         r.update(confidence_level='LOW',open_exposure_vnd=None,approval_allowed=False,approval_levels=None,claim_allowed=False,action_type=None,action_amount_vnd=None)
         for f in r['findings']:
@@ -407,6 +433,6 @@ def evaluate_order(merchant_id, order_id, data):
     r['default_owner'] = owners.get(code,'payment_ops') if code not in (None,'NONE','IN_TRANSIT') else None
     age = r['overdue_days']
     r['ageing_bucket'] = None if age is None else 'NOT_OVERDUE' if age == 0 else '1-7' if age <= 7 else '8-30' if age <= 30 else '31+'
-    r['confidence_reason'] = r['review_reason'] if r['insufficient_data'] else 'Primary rule conditions satisfied; linked source evidence'
+    r['confidence_reason'] = r['review_reason'] if r['insufficient_data'] else (r.get('confidence_reason') or 'Primary rule conditions satisfied; linked source evidence')
     r['exposure_aggregation'] = 'UNRESOLVED' if r['open_exposure_vnd'] is None else 'PRIMARY_ONLY'
     return r
