@@ -39,9 +39,9 @@ class LLMConfig:
             api_key=api_key,
             base_url=os.getenv(
                 "LLM_BASE_URL",
-                "https://api.openai.com/v1/chat/completions",
+                "https://tokenharbor.ai/v1/chat/completions",
             ).strip(),
-            model=os.getenv("LLM_MODEL", "").strip() or "gpt-4o-mini",
+            model=os.getenv("LLM_MODEL", "").strip() or "claude-fable-5.2",
             timeout_seconds=int(os.getenv("LLM_TIMEOUT_SECONDS", "30")),
         )
 
@@ -54,6 +54,8 @@ def call_llm(
     prompt: str,
     *,
     config: LLMConfig | None = None,
+    _authorization: object | None = None,
+    _synthetic_smoke: bool = False,
 ) -> str:
     """
     Send one prompt to an OpenAI-compatible Chat Completions API.
@@ -64,6 +66,12 @@ def call_llm(
     """
     if not prompt or not prompt.strip():
         raise ValueError("prompt must not be empty")
+    if _synthetic_smoke and prompt.strip() != build_demo_prompt():
+        raise LLMError("Synthetic smoke accepts only the built-in synthetic prompt.")
+    if not _synthetic_smoke:
+        from agent.provider_boundary import is_valid_provider_authorization
+        if not is_valid_provider_authorization(_authorization):
+            raise LLMError("Provider call blocked: fresh Backend authorization is required.")
     # Live model invocation remains opt-in and disabled by default until the
     # typed reasoning-key contract and Alpha security gates are approved.
     if os.getenv("ENABLE_LIVE_LLM", "false").strip().lower() not in {"1", "true", "yes"}:
@@ -72,6 +80,13 @@ def call_llm(
     cfg = config or LLMConfig.from_env()
     if not cfg.base_url:
         raise ValueError("LLM_BASE_URL must not be empty")
+    # Pin policy for every caller, including explicit LLMConfig injection.
+    if cfg.base_url.rstrip("/") != "https://tokenharbor.ai/v1/chat/completions":
+        raise LLMError("LLM endpoint does not match the authorized TokenHarbor recipient.")
+    if cfg.model != "claude-fable-5.2":
+        raise LLMError("LLM model does not match the authorized External AI policy.")
+    if not isinstance(cfg.timeout_seconds,int) or cfg.timeout_seconds < 1 or cfg.timeout_seconds > 120:
+        raise LLMError("LLM timeout is outside the approved policy.")
 
     # Keep the documented prompt and the actual system-role message identical.
     from agent.prompts import SYSTEM_PROMPT
@@ -95,10 +110,18 @@ def call_llm(
         method="POST",
     )
 
+    # Do not follow redirects: a 3xx must fail rather than forward Authorization
+    # or prompt data to a recipient outside the pinned policy.
+    from urllib.request import HTTPRedirectHandler, build_opener
+    class _NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
     try:
-        with urlopen(request, timeout=cfg.timeout_seconds) as response:
+        with build_opener(_NoRedirect).open(request, timeout=cfg.timeout_seconds) as response:
             raw_body = response.read().decode("utf-8")
     except HTTPError as exc:
+        if 300 <= exc.code < 400:
+            raise LLMError("Provider redirect blocked by recipient policy.") from exc
         detail = exc.read().decode("utf-8", errors="replace")[:1000]
         raise LLMError(f"LLM API returned HTTP {exc.code}: {detail}") from exc
     except (URLError, TimeoutError) as exc:
@@ -132,7 +155,7 @@ def build_demo_prompt() -> str:
 
 def main() -> int:
     try:
-        answer = call_llm(build_demo_prompt())
+        answer = call_llm(build_demo_prompt(), _synthetic_smoke=True)
     except (ValueError, LLMError) as exc:
         print(f"LLM experiment failed: {exc}", file=sys.stderr)
         return 1

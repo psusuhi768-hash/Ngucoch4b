@@ -124,6 +124,10 @@ def _validate_prose_tokens(parsed, order, evidence):
     source_numbers = set()
     for token in re.findall(number_pattern, source):
         source_numbers.update(numeric_equivalents(token))
+    if re.search(r"(?<!\w)[−-]\s*\d", prose):
+        raise ValueError("AI prose contains a negative financial/quantity value.")
+    if re.search(r"(?<!\w)\d+[.,]\d+[.,]\d+(?!\w)", prose):
+        raise ValueError("AI prose contains a malformed numeric token.")
     for token in re.findall(number_pattern, prose):
         if not (numeric_equivalents(token) & source_numbers):
             raise ValueError("AI prose contains a number outside Engine input/evidence.")
@@ -150,6 +154,23 @@ def investigate_order(order:dict[str,Any],evidence:list[dict[str,Any]],*,llm_cal
         parsed=json.loads(raw)
         validate_investigation_result(parsed,expected_order_id=order_id,allowed_evidence_refs=allowed_refs)
         _validate_prose_tokens(parsed,safe_order,canonical)
+        # Never accept model-authored financial claims, action direction/reason, or
+        # transaction outcomes. Return deterministic Backend-fact templates instead.
+        baseline = _deterministic_fallback(order, canonical, None)
+        expected_action = baseline["recommended_actions"]
+        model_actions = parsed.get("recommended_actions") or []
+        model_action_names = [x.get("action") for x in model_actions if isinstance(x, dict)]
+        expected_action_names = [x.get("action") for x in expected_action]
+        if model_action_names != expected_action_names or parsed.get("root_cause_code") not in {None, baseline["root_cause_code"]}:
+            raise ValueError("Model-authored action/root-cause fields differ from Backend facts.")
+        parsed["summary"] = baseline["summary"]
+        parsed["root_cause_explanation"] = baseline["root_cause_explanation"]
+        parsed["recommended_actions"] = baseline["recommended_actions"]
+        parsed["engine_facts"] = baseline["engine_facts"]
+        parsed["root_cause_code"] = baseline["root_cause_code"]
+        parsed["order_status"] = baseline["order_status"]
+        parsed["evidence_refs"] = baseline["evidence_refs"]
+        parsed["explanation_source"] = "STANDARD_RULE_EXPLANATION_VERIFIED_FALLBACK"
         expected_status=str(order.get("status") or "NEEDS_REVIEW").upper()
         if expected_status not in ALLOWED_STATUSES or parsed.get("order_status")!=expected_status:
             raise ValueError("AI status conflicts with Rule Engine.")
@@ -183,11 +204,11 @@ def investigate_order(order:dict[str,Any],evidence:list[dict[str,Any]],*,llm_cal
                         "khách hàng đã nhận","khoản tiền đã")
         if any(phrase in prose.casefold() for phrase in unsafe_phrases):
             raise ValueError("AI prose claims an unverified completed financial outcome.")
-        # Even schema-valid free text is not authoritative: semantic claims cannot
-        # be proven safe with token/regex checks. Keep the deterministic rendering.
-        # The LLM response is intentionally discarded and never sent to browser,
-        # exports or audit. Live LLM remains disabled until typed reasoning is adopted.
+        # Render the approved explanation from Backend facts only. Model prose is
+        # deliberately discarded even when syntactically valid; it is not a source
+        # of financial semantics, customer identity, or transaction outcomes.
         result["explanation_source"]="STANDARD_RULE_EXPLANATION_VERIFIED_FALLBACK"
+        result["model_explanation_used"]=False
         return result
     except Exception as exc:
         return _deterministic_fallback(order,canonical,f"AI không vượt qua kiểm tra an toàn ({type(exc).__name__}); dùng dữ liệu Rule Engine.")
