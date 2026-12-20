@@ -32,4 +32,23 @@ def validate_investigation_result(data:dict[str,Any],*,expected_order_id:str|Non
  if data["investigation_status"]=="COMPLETED" and not data["evidence_refs"]:raise ValueError("Completed investigation requires evidence.")
  if data["investigation_status"]=="COMPLETED" and not data["recommended_actions"]:raise ValueError("Completed investigation requires a bounded action or explicit no-action decision.")
  if data["root_cause_confidence"]=="HIGH" and not data["evidence_refs"]:raise ValueError("High-confidence root cause requires evidence.")
+ # Bound model-controlled text and collection sizes before anything can be considered
+ # for downstream rendering. The Investigator still returns deterministic prose only.
+ for key, limit in (("summary", 1200), ("root_cause_explanation", 2000)):
+  if len(data[key]) > limit:
+   raise ValueError(f"{key} exceeds the output contract length limit.")
+ if len(data["evidence_refs"]) > 30 or len(data["missing_information"]) > 20:
+  raise ValueError("Investigation output exceeds collection limits.")
+ if len(set(data["evidence_refs"])) != len(data["evidence_refs"]):
+  raise ValueError("Duplicate evidence references are not allowed.")
+ for item in data["missing_information"]:
+  if not item.strip() or len(item) > 500:
+   raise ValueError("Missing-information entries must be non-empty and bounded.")
+ if len(data["recommended_actions"]) > 8:
+  raise ValueError("Too many recommended actions.")
+ for action in data["recommended_actions"]:
+  if len(action["reason"]) > 1000:
+   raise ValueError("Action reason exceeds the output contract length limit.")
+  if len(action["evidence_refs"]) > 30 or len(set(action["evidence_refs"])) != len(action["evidence_refs"]):
+   raise ValueError("Action evidence references are duplicated or exceed the limit.")
  return True
