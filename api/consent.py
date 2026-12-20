@@ -1,5 +1,6 @@
 """Alpha consent/RM gate. Synthetic local identities, no lending or financial writes."""
 import json
+import os
 import sqlite3
 import secrets
 from datetime import datetime, timezone, timedelta
@@ -14,6 +15,20 @@ from api.governance import StrictBody, now, uid, setup as setup_governance
 PURPOSE='REVENUE_DIAGNOSTICS'
 SCOPES={'VERIFIED_REVENUE','CHANNEL_DIAGNOSTICS'}
 TERMS_VERSION='v1.0-2026-12'
+
+# Candidate policy: changing the provider, model, endpoint or data purpose
+# requires a new version and fresh consent. Disabled until PO/security review.
+AI_PURPOSE='AI_ASSISTED_INVESTIGATION'
+AI_SCOPE='EXTERNAL_AI_PROCESSING'
+AI_TERMS_VERSION='external-ai-v1-2026-12-20'
+AI_PROVIDER='TokenHarbor'
+AI_MODEL='claude-fable-5.2'
+AI_BASE_URL='https://tokenharbor.ai/v1/chat/completions'
+
+def ai_policy_enabled():
+    # Deliberately separate from the frontend's ENABLE_LIVE_LLM flag.
+    return os.getenv('NICHE_EXTERNAL_AI_CONSENT_ENABLED','false') == 'true'
+
 NOTICE='Verified-revenue eligibility is not a loan approval'
 RM_USER='USR-RM-001'
 from api.governance import CLOSURE_REASONS
@@ -25,6 +40,22 @@ class Grant(StrictBody):
     consent_text_version: str
     data_scope: list[Literal['VERIFIED_REVENUE','CHANNEL_DIAGNOSTICS']]
     expiry: str
+
+class ExternalAITarget(StrictBody):
+    # Exact version-bound recipient: no client-selected provider, URL or model.
+    provider: Literal['TokenHarbor']
+    model: Literal['claude-fable-5.2']
+    base_url: Literal['https://tokenharbor.ai/v1/chat/completions']
+
+class ExternalAIGrant(ExternalAITarget):
+    opt_in: StrictBool
+    consent_purpose: Literal['AI_ASSISTED_INVESTIGATION']
+    consent_text_version: str
+    data_scope: list[Literal['EXTERNAL_AI_PROCESSING']]
+    expiry: str
+
+class ExternalAIAuthorize(ExternalAITarget):
+    order_id: str
 
 class Withdraw(StrictBody):
     reason: str|None=None
@@ -68,7 +99,39 @@ def view(row):
     r=dict(row); r['data_scope']=scopes(row); return r
 
 
-def register(app,db_path,actor,scoped,snapshot,clean,fail,base,summary_keys,merchant_only):
+def ai_scopes(row):
+    try:
+        value=json.loads(row['data_scope'])
+        return [AI_SCOPE] if value == [AI_SCOPE] else []
+    except (TypeError,ValueError):
+        return []
+
+
+def ai_active(row,at):
+    try:
+        expiry=datetime.fromisoformat(row['expiry'])
+        granted=datetime.fromisoformat(row['timestamp'])
+        return (
+            row['status']=='GRANTED' and row['role']=='OWNER'
+            and row['consent_purpose']==AI_PURPOSE
+            and row['consent_text_version']==AI_TERMS_VERSION
+            and granted.tzinfo is not None and expiry.tzinfo is not None
+            and granted<=at<expiry and ai_scopes(row)==[AI_SCOPE]
+        )
+    except (TypeError,ValueError,OverflowError):
+        return False
+
+
+def ai_view(row):
+    result=dict(row)
+    result['data_scope']=ai_scopes(row)
+    # These fields describe the immutable policy version, not user-entered data.
+    if row['consent_text_version']==AI_TERMS_VERSION:
+        result.update(provider=AI_PROVIDER,model=AI_MODEL,base_url=AI_BASE_URL)
+    return result
+
+
+def register(app,db_path,actor,scoped,snapshot,clean,fail,base,summary_keys,merchant_only,detail):
     path=base+'/{merchant_id}/consents'
     @contextmanager
     def tx():
@@ -86,15 +149,15 @@ def register(app,db_path,actor,scoped,snapshot,clean,fail,base,summary_keys,merc
         r=c.execute('SELECT m.role FROM merchant_memberships m JOIN users u ON u.user_id=m.user_id WHERE m.user_id=? AND m.merchant_id=? AND m.is_active=1 AND u.is_active=1',(a['user_id'],mid)).fetchone()
         if not r or (owner and r['role']!='OWNER'): fail(403,'FORBIDDEN','Access denied')
         return r['role']
-    def audit(c,mid,actor_id,role,event,cid,old,new,reason=None):
+    def audit(c,mid,actor_id,role,event,cid,old,new,reason=None,order_id=None):
         aid=uid('AUD')
-        c.execute('INSERT INTO audit_logs(audit_id,merchant_id,actor_id,actor_role,event_type,entity_type,entity_id,old_status,new_status,linked_source_ids,reason,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',(aid,mid,actor_id,role,event,'CONSENT',cid,old,new,json.dumps([cid]),reason,now()))
+        c.execute('INSERT INTO audit_logs(audit_id,merchant_id,actor_id,actor_role,event_type,entity_type,entity_id,old_status,new_status,linked_source_ids,reason,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',(aid,mid,actor_id,role,event,'CONSENT',cid,old,new,json.dumps([cid,order_id] if order_id is not None else [cid]),reason,now()))
         return aid
     @app.get(path)
     def list_consents(mid=Depends(scoped),a=Depends(actor)):
         with tx() as c:
             membership(c,mid,a,True)
-            return [view(r) for r in c.execute('SELECT * FROM merchant_consents WHERE merchant_id=? ORDER BY timestamp,consent_id',(mid,))]
+            return [view(r) for r in c.execute('SELECT * FROM merchant_consents WHERE merchant_id=? AND consent_purpose=? ORDER BY timestamp,consent_id',(mid,PURPOSE))]
     @app.post(path,status_code=201)
     def grant(body:Grant,mid=Depends(scoped),a=Depends(actor)):
         with tx() as c:
@@ -113,13 +176,118 @@ def register(app,db_path,actor,scoped,snapshot,clean,fail,base,summary_keys,merc
     def withdraw(consent_id:str,body:Withdraw,mid=Depends(scoped),a=Depends(actor)):
         with tx() as c:
             membership(c,mid,a,True)
-            r=c.execute('SELECT * FROM merchant_consents WHERE consent_id=? AND merchant_id=?',(consent_id,mid)).fetchone()
+            r=c.execute('SELECT * FROM merchant_consents WHERE consent_id=? AND merchant_id=? AND consent_purpose=?',(consent_id,mid,PURPOSE)).fetchone()
             if not r: fail(404,'NOT_FOUND','Resource not found')
             if r['status']!='GRANTED': fail(409,'INVALID_STATE','Consent already withdrawn')
             if body.reason not in (None,'Consent withdrawn by Owner'): fail(422,'VALIDATION_ERROR','Select a supported withdrawal reason')
             c.execute("UPDATE merchant_consents SET status='WITHDRAWN',withdrawn_by=?,withdrawn_at=? WHERE consent_id=?",(a['user_id'],now(),consent_id))
             audit(c,mid,a['user_id'],'OWNER','CONSENT_WITHDRAWN',consent_id,'GRANTED','WITHDRAWN','Consent withdrawn by Owner')
             return view(c.execute('SELECT * FROM merchant_consents WHERE consent_id=?',(consent_id,)).fetchone())
+    # A separate collection avoids mixing RM diagnostics with external processing.
+    # All operations are merchant-scoped; authorization never sends data to a provider.
+    ai_path=base+'/{merchant_id}/external-ai-consents'
+
+    def ai_rows(c,mid):
+        return c.execute(
+            'SELECT * FROM merchant_consents WHERE merchant_id=? AND consent_purpose=? ORDER BY timestamp,consent_id',
+            (mid,AI_PURPOSE),
+        ).fetchall()
+
+    def ai_grantor_active(c,row):
+        return c.execute(
+            "SELECT 1 FROM merchant_memberships m JOIN users u ON u.user_id=m.user_id "
+            "WHERE m.merchant_id=? AND m.user_id=? AND m.role='OWNER' AND m.is_active=1 AND u.is_active=1",
+            (row['merchant_id'],row['consented_by']),
+        ).fetchone() is not None
+
+    def ai_current(c,mid,at):
+        return next((r for r in reversed(ai_rows(c,mid)) if ai_active(r,at) and ai_grantor_active(c,r)),None)
+
+    def require_ai_policy():
+        if not ai_policy_enabled():
+            fail(403,'EXTERNAL_AI_DISABLED','External AI policy is not enabled')
+
+    def check_ai(c,mid,a):
+        membership(c,mid,a,True)
+        require_ai_policy()
+        row=ai_current(c,mid,datetime.now(timezone.utc))
+        if row is None:
+            fail(403,'CONSENT_REQUIRED','Active external AI processing consent required')
+        return row
+
+    @app.get(ai_path)
+    def list_external_ai_consents(mid=Depends(scoped),a=Depends(actor)):
+        with tx() as c:
+            membership(c,mid,a,True)
+            return [ai_view(r) for r in ai_rows(c,mid)]
+
+    @app.post(ai_path,status_code=201)
+    def grant_external_ai_consent(body:ExternalAIGrant,mid=Depends(scoped),a=Depends(actor)):
+        with tx() as c:
+            membership(c,mid,a,True)
+            require_ai_policy()
+            at=datetime.now(timezone.utc)
+            try:
+                expiry=datetime.fromisoformat(body.expiry)
+                valid_expiry=expiry.tzinfo is not None and expiry>at
+                normalized_expiry=expiry.astimezone(timezone.utc).isoformat() if valid_expiry else None
+            except (TypeError,ValueError,OverflowError):
+                valid_expiry=False
+            if (not body.opt_in or body.consent_text_version!=AI_TERMS_VERSION
+                or body.data_scope!=[AI_SCOPE] or not valid_expiry):
+                fail(422,'VALIDATION_ERROR','Invalid external AI consent terms, scope or expiry')
+            if ai_current(c,mid,at) is not None:
+                fail(409,'INVALID_STATE','Overlapping active external AI consent')
+            cid=uid('CST')
+            c.execute(
+                'INSERT INTO merchant_consents(consent_id,merchant_id,consented_by,role,timestamp,consent_purpose,consent_text_version,data_scope,expiry) VALUES (?,?,?,?,?,?,?,?,?)',
+                (cid,mid,a['user_id'],'OWNER',at.isoformat(),AI_PURPOSE,AI_TERMS_VERSION,json.dumps([AI_SCOPE]),normalized_expiry),
+            )
+            audit(c,mid,a['user_id'],'OWNER','EXTERNAL_AI_CONSENT_GRANTED',cid,None,'GRANTED')
+            return ai_view(c.execute('SELECT * FROM merchant_consents WHERE consent_id=?',(cid,)).fetchone())
+
+    @app.post(ai_path+'/authorize')
+    def authorize_external_ai_processing(body:ExternalAIAuthorize,mid=Depends(scoped),a=Depends(actor)):
+        # Check before accessing an order, then check again immediately before
+        # recording authorization. The audit entry is not evidence of LLM use.
+        with tx() as c:
+            check_ai(c,mid,a)
+        if not body.order_id or len(body.order_id)>128:
+            fail(422,'VALIDATION_ERROR','Invalid order id')
+        order=detail(mid,body.order_id)
+        if order.get('merchant_id')!=mid or order.get('order_id')!=body.order_id:
+            fail(403,'FORBIDDEN','Access denied')
+        with tx() as c:
+            r=check_ai(c,mid,a)
+            aid=audit(c,mid,a['user_id'],'OWNER','EXTERNAL_AI_PROCESSING_AUTHORIZED',r['consent_id'],None,None,order_id=body.order_id)
+            return dict(
+                authorized=True,merchant_id=mid,order_id=body.order_id,
+                consent_id=r['consent_id'],authorization_id=aid,
+                consent_purpose=AI_PURPOSE,consent_text_version=AI_TERMS_VERSION,
+                data_scope=[AI_SCOPE],expiry=r['expiry'],
+                provider=AI_PROVIDER,model=AI_MODEL,base_url=AI_BASE_URL,
+            )
+
+    @app.post(ai_path+'/{consent_id}/withdraw')
+    def withdraw_external_ai_consent(consent_id:str,body:Withdraw,mid=Depends(scoped),a=Depends(actor)):
+        # Withdrawal remains available while the external AI policy is disabled.
+        with tx() as c:
+            membership(c,mid,a,True)
+            r=c.execute(
+                'SELECT * FROM merchant_consents WHERE consent_id=? AND merchant_id=? AND consent_purpose=?',
+                (consent_id,mid,AI_PURPOSE),
+            ).fetchone()
+            if not r: fail(404,'NOT_FOUND','Resource not found')
+            if r['status']!='GRANTED': fail(409,'INVALID_STATE','Consent already withdrawn')
+            if body.reason not in (None,'Consent withdrawn by Owner'):
+                fail(422,'VALIDATION_ERROR','Select a supported withdrawal reason')
+            c.execute(
+                "UPDATE merchant_consents SET status='WITHDRAWN',withdrawn_by=?,withdrawn_at=? WHERE consent_id=?",
+                (a['user_id'],now(),consent_id),
+            )
+            audit(c,mid,a['user_id'],'OWNER','EXTERNAL_AI_CONSENT_WITHDRAWN',consent_id,'GRANTED','WITHDRAWN')
+            return ai_view(c.execute('SELECT * FROM merchant_consents WHERE consent_id=?',(consent_id,)).fetchone())
+
     @app.get('/api/v1/rm/merchants/{merchant_id}/diagnostics')
     def diagnostics(merchant_id:str,request:Request,scope:Literal['VERIFIED_REVENUE','CHANNEL_DIAGNOSTICS'],a=Depends(actor)):
         # Check permission before reading snapshot and again before releasing/auditing it.
