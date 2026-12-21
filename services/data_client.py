@@ -433,6 +433,80 @@ class DataClient:
             raise DataAccessDeniedError("Consent response crosses merchant scope.")
         return rows
 
+    EXTERNAL_AI_PURPOSE = "AI_ASSISTED_INVESTIGATION"
+    EXTERNAL_AI_SCOPE = ["EXTERNAL_AI_PROCESSING"]
+    EXTERNAL_AI_TERMS = "external-ai-v1-2026-12-20"
+    EXTERNAL_AI_PROVIDER = "TokenHarbor"
+    EXTERNAL_AI_MODEL = "claude-fable-5.2"
+    EXTERNAL_AI_BASE_URL = "https://tokenharbor.ai/v1/chat/completions"
+
+    def list_external_ai_consents(self, merchant_id):
+        self._check_merchant_access(merchant_id)
+        if self.mode != "api":
+            raise DataAPIError("External AI Consent is unavailable in Mock Preview.")
+        path=f"/api/v1/merchants/{self._path_id(merchant_id,'merchant_id')}/external-ai-consents"
+        rows=self._api_records(self._request("GET",path),"external AI consents")
+        if any(r.get("merchant_id") not in (None,merchant_id) for r in rows):
+            raise DataAccessDeniedError("External AI consent response crosses merchant scope.")
+        return rows
+
+    def grant_external_ai_consent(self, merchant_id, *, expiry):
+        from datetime import datetime, timezone
+        self._check_merchant_access(merchant_id)
+        if self.mode != "api": raise DataAPIError("External AI Consent is unavailable in Mock Preview.")
+        if not isinstance(expiry,str): raise DataValidationError("expiry must be timezone-aware ISO timestamp.")
+        try: parsed=datetime.fromisoformat(expiry.replace("Z","+00:00"))
+        except ValueError as exc: raise DataValidationError("expiry must be a valid ISO timestamp.") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None or parsed <= datetime.now(timezone.utc):
+            raise DataValidationError("expiry must be future and include timezone offset.")
+        path=f"/api/v1/merchants/{self._path_id(merchant_id,'merchant_id')}/external-ai-consents"
+        body={"opt_in":True,"consent_purpose":self.EXTERNAL_AI_PURPOSE,
+              "consent_text_version":self.EXTERNAL_AI_TERMS,"data_scope":self.EXTERNAL_AI_SCOPE,
+              "expiry":expiry,"provider":self.EXTERNAL_AI_PROVIDER,"model":self.EXTERNAL_AI_MODEL,
+              "base_url":self.EXTERNAL_AI_BASE_URL}
+        row=self._object(self._request("POST",path,json_body=body),"external AI consent")
+        if row.get("merchant_id") != merchant_id or row.get("consent_purpose") != self.EXTERNAL_AI_PURPOSE:
+            raise DataAccessDeniedError("External AI consent grant response scope/purpose mismatch.")
+        return row
+
+    def withdraw_external_ai_consent(self, merchant_id, consent_id, reason="Consent withdrawn by Owner"):
+        self._check_merchant_access(merchant_id)
+        if self.mode != "api": raise DataAPIError("External AI Consent is unavailable in Mock Preview.")
+        path=(f"/api/v1/merchants/{self._path_id(merchant_id,'merchant_id')}/external-ai-consents/"
+              f"{self._path_id(consent_id,'consent_id')}/withdraw")
+        row=self._object(self._request("POST",path,json_body={"reason":reason}),"external AI withdrawal")
+        if row.get("merchant_id") != merchant_id or row.get("consent_id") != consent_id or row.get("status") != "WITHDRAWN":
+            raise DataAccessDeniedError("External AI consent withdrawal response scope mismatch.")
+        return row
+
+    def authorize_external_ai(self, merchant_id, order_id):
+        """Fresh Backend preflight for exactly one imminent TokenHarbor request."""
+        from datetime import datetime, timezone
+        self._check_merchant_access(merchant_id)
+        if self.mode != "api": raise DataAPIError("External AI authorization is unavailable in Mock Preview.")
+        if not isinstance(order_id,str) or not order_id.strip(): raise DataValidationError("order_id is required.")
+        path=f"/api/v1/merchants/{self._path_id(merchant_id,'merchant_id')}/external-ai-consents/authorize"
+        body={"order_id":order_id,"provider":self.EXTERNAL_AI_PROVIDER,
+              "model":self.EXTERNAL_AI_MODEL,"base_url":self.EXTERNAL_AI_BASE_URL}
+        result=self._object(self._request("POST",path,json_body=body),"external AI authorization")
+        expected={"merchant_id":merchant_id,"order_id":order_id,
+                  "consent_purpose":self.EXTERNAL_AI_PURPOSE,
+                  "consent_text_version":self.EXTERNAL_AI_TERMS,
+                  "provider":self.EXTERNAL_AI_PROVIDER,"model":self.EXTERNAL_AI_MODEL,
+                  "base_url":self.EXTERNAL_AI_BASE_URL}
+        if result.get("authorized") is not True or any(result.get(k)!=v for k,v in expected.items()):
+            raise DataAccessDeniedError("External AI authorization is missing or has mismatched merchant/order/policy/recipient bindings.")
+        scope=result.get("data_scope")
+        if scope != self.EXTERNAL_AI_SCOPE:
+            raise DataAccessDeniedError("External AI authorization data scope mismatch.")
+        if not result.get("consent_id") or not result.get("authorization_id"):
+            raise DataAccessDeniedError("External AI authorization identifiers are missing.")
+        try: expiry=datetime.fromisoformat(str(result.get("expiry","")).replace("Z","+00:00"))
+        except ValueError as exc: raise DataAccessDeniedError("External AI authorization expiry is invalid.") from exc
+        if expiry.tzinfo is None or expiry.utcoffset() is None or expiry <= datetime.now(timezone.utc):
+            raise DataAccessDeniedError("External AI authorization is expired or timezone-naive.")
+        return result
+
     def list_audit(self,merchant_id):
         self._check_merchant_access(merchant_id)
         if self.mode!="api": raise DataAPIError("Audit records are unavailable in Mock Preview; no live fallback is provided.")
