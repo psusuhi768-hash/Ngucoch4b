@@ -37,6 +37,11 @@ def reset_context():
           "niche_ai_chat","niche_ai_context","niche_proposal_data","niche_consent_data")
     for key in keys:
         st.session_state.pop(key,None)
+    # Remove all tenant/order-scoped Action Drafts and previews on every context/session reset.
+    for draft_key in [k for k in list(st.session_state.keys()) if str(k).startswith("niche_action_draft_")]:
+        st.session_state.pop(draft_key,None)
+    st.session_state.pop("niche_show_draft_preview",None)
+    st.session_state.niche_export_artifact=None
     # Recreate keys consumed downstream after a context reset.
     for key in ("niche_dashboard", "niche_selected_order", "niche_order_data", "niche_evidence", "niche_ai_result"):
         st.session_state[key] = None
@@ -142,7 +147,14 @@ with st.expander("NICHE - Integration Controls", expanded=True):
                 grants=context.get("merchants",[])
                 allowed=[m.get("merchant_id") for m in grants if m.get("merchant_id")]
                 if st.session_state.niche_active_merchant not in allowed:
-                    st.session_state.niche_active_merchant=allowed[0] if allowed else None
+                    # Mock Preview fixtures and the demo frontend are scoped to MCH-018.
+                    # Keep Live API selection strictly grant-driven; only choose this
+                    # deterministic demo tenant in Mock mode when it is available.
+                    preferred_mock_merchant="MCH-018"
+                    if mode=="mock" and preferred_mock_merchant in allowed:
+                        st.session_state.niche_active_merchant=preferred_mock_merchant
+                    else:
+                        st.session_state.niche_active_merchant=allowed[0] if allowed else None
                     reset_context()
                 st.session_state.niche_auth_error=None
         except Exception as exc:
@@ -185,11 +197,102 @@ with st.expander("NICHE - Integration Controls", expanded=True):
                     st.session_state.niche_auth_error=f"RM diagnostics blocked: {type(exc).__name__}: {exc}"
             if st.session_state.get("niche_rm_diagnostics") is not None:
                 st.json(st.session_state.niche_rm_diagnostics)
+    # External AI Consent is a separate owner-only control. It is hidden by
+    # default and appears only after PO/privacy/security approval enables the UI.
+    import os
+    if (mode == "api" and context and is_authenticated_owner(context, st.session_state.get("niche_active_merchant"))
+            and os.getenv("NICHE_EXTERNAL_AI_CONSENT_UI_ENABLED", "false").strip().lower() in {"1", "true", "yes"}):
+        from datetime import datetime, date, time, timedelta, timezone
+        mid=st.session_state.get("niche_active_merchant")
+        client=st.session_state.get("niche_data_client")
+        with st.expander("External AI Processing Consent · OWNER", expanded=False):
+            st.warning("Separate opt-in for AI-assisted investigation. This is not RM Consent. Provider: TokenHarbor · Model: claude-fable-5.2 · Recipient: https://tokenharbor.ai/v1/chat/completions")
+            st.caption("Purpose: AI_ASSISTED_INVESTIGATION · Scope: EXTERNAL_AI_PROCESSING · Terms: external-ai-v1-2026-12-20")
+            try:
+                rows=client.list_external_ai_consents(mid)
+                st.write("Backend External AI Consent records")
+                st.json(rows)
+            except DataClientError as exc:
+                st.error(f"Could not load External AI Consent: {exc}")
+                rows=[]
+            with st.form("niche_external_ai_consent_grant"):
+                explicit_opt_in=st.checkbox("I explicitly opt in to sending minimized, masked investigation data to the stated provider/model/recipient under the displayed terms.")
+                expiry_day=st.date_input("Consent expiry date",value=date.today()+timedelta(days=1),min_value=date.today())
+                expiry_clock=st.time_input("Consent expiry time",value=time(18,0))
+                grant_clicked=st.form_submit_button("Grant External AI Consent")
+            if grant_clicked:
+                if not explicit_opt_in:
+                    st.error("Explicit opt-in is required; no consent was sent.")
+                else:
+                    expiry_value=datetime.combine(expiry_day,expiry_clock).replace(tzinfo=timezone(timedelta(hours=7))).isoformat()
+                    try:
+                        client.grant_external_ai_consent(mid,expiry=expiry_value)
+                        st.success("External AI Consent grant recorded by Backend.")
+                        st.rerun()
+                    except DataClientError as exc:
+                        st.error(f"Backend refused External AI Consent grant: {exc}")
+            active_rows=[r for r in rows if isinstance(r,dict) and r.get("status")=="GRANTED" and r.get("consent_id")]
+            if active_rows:
+                consent_id=st.selectbox("Granted External AI Consent to withdraw",[r["consent_id"] for r in active_rows])
+                if st.button("Withdraw External AI Consent",key="niche_external_ai_withdraw"):
+                    try:
+                        client.withdraw_external_ai_consent(mid,consent_id)
+                        st.success("External AI Consent withdrawn.")
+                        st.rerun()
+                    except DataClientError as exc:
+                        st.error(f"Consent withdrawal failed: {exc}")
     st.divider()
     st.caption("Bearer token remains server-side. Live errors never fall back to Mock.")
 
 def mode_is_live(client):
     return getattr(client,"mode",None)=="api"
+
+def live_llm_allowed_for_merchant(merchant_id: str, order_id: str) -> bool:
+    """Check local fail-closed switches and authenticated merchant ownership.
+
+    Backend authorization requires the exact EXTERNAL_AI_PROCESSING data scope.
+
+    Backend /authorize is deliberately not cached here; it runs inside the
+    provider callback immediately before each actual LLM request.
+    """
+    import os
+    if st.session_state.get("niche_mode") != "api": return False
+    if os.getenv("ENABLE_LIVE_LLM", "false").strip().lower() not in {"1", "true", "yes"}: return False
+    if os.getenv("LLM_DATA_PROCESSING_CONSENT", "false").strip().lower() not in {"1", "true", "yes"}: return False
+    context = st.session_state.get("niche_context") or {}
+    client = st.session_state.get("niche_data_client")
+    return bool(order_id and client is not None and is_authenticated_owner(context, merchant_id))
+
+
+def authorized_external_ai_call(merchant_id: str, order_id: str):
+    """Return a provider callback that performs a fresh order-scoped preflight."""
+    from agent.llm_experiment import call_llm
+    client = st.session_state.get("niche_data_client")
+    def _call(prompt: str) -> str:
+        # Re-check current session, merchant grant and local switches immediately before every provider call.
+        if st.session_state.get("niche_mode") != "api":
+            raise RuntimeError("External AI is unavailable outside Live API mode.")
+        if st.session_state.get("niche_active_merchant") != merchant_id:
+            raise RuntimeError("External AI merchant context changed; provider call blocked.")
+        if not live_llm_allowed_for_merchant(merchant_id, order_id):
+            raise RuntimeError("External AI local consent gate is closed.")
+        # Backend authorization is fresh and order-scoped; no prompt leaves before it passes.
+        from agent.provider_boundary import invoke_authorized_provider
+        return invoke_authorized_provider(
+            merchant_id=merchant_id, order_id=order_id,
+            current_merchant=st.session_state.get("niche_active_merchant"),
+            local_gate=live_llm_allowed_for_merchant(merchant_id, order_id),
+            authorize=lambda mid, oid: client.authorize_external_ai(mid, oid),
+            provider=lambda text, _authorization: call_llm(text, _authorization=_authorization), prompt=prompt)
+
+    return _call
+
+
+def invalidate_ai_artifacts(*, keep_order=False):
+    """Invalidate every derived AI/draft/export artifact after failed refresh or validation."""
+    from agent.artifact_lifecycle import invalidate_ai_artifacts as invalidate
+    invalidate(st.session_state, keep_order=keep_order)
+
 
 def process_event(raw):
     event=normalize_bridge_event(raw)
@@ -238,6 +341,15 @@ def process_event(raw):
             # Clear prior-order material before any fetch; failures cannot leave stale AI/evidence visible.
             for key in ("niche_ai_result","niche_evidence","niche_order_data","niche_proposal_selection"):
                 st.session_state[key]=None
+            for draft_key in [k for k in list(st.session_state.keys()) if str(k).startswith("niche_action_draft_")]:
+                st.session_state.pop(draft_key,None)
+            st.session_state.pop("niche_show_draft_preview",None)
+            st.session_state.niche_has_unsaved_draft=False
+            # Invalidate every prior Action Draft and any preview/export state before fetching a new order.
+            for draft_key in [k for k in list(st.session_state.keys()) if str(k).startswith("niche_action_draft_")]:
+                st.session_state.pop(draft_key,None)
+            st.session_state.pop("niche_show_draft_preview",None)
+            st.session_state.niche_has_unsaved_draft=False
             st.session_state.niche_selected_order={"merchant_id":active,"order_id":event["order_id"]}
             order=client.get_order(active,event["order_id"])
             evidence=client.get_order_evidence(active,event["order_id"])
@@ -246,7 +358,8 @@ def process_event(raw):
             st.session_state.niche_evidence=evidence
             return {"event_id":event["event_id"],"status":"SUCCESS","message":f"Fetched {event['order_id']} and {len(evidence)} evidence records."}
         if event["event_type"]=="refresh_view":
-            # Fail closed: do not keep presenting an older tenant snapshot if refresh fails.
+            # A refresh invalidates all derived AI artifacts before network I/O.
+            invalidate_ai_artifacts(keep_order=False)
             st.session_state.niche_dashboard=None
             st.session_state.niche_dashboard={
                 "summary":client.get_merchant_summary(active),
@@ -266,18 +379,29 @@ def process_event(raw):
             # A new investigation supersedes every prior order's AI/evidence context.
             for key in ("niche_ai_result","niche_evidence","niche_order_data","niche_proposal_selection"):
                 st.session_state[key]=None
+            # Invalidate every prior Action Draft and any preview/export state before fetching a new order.
+            for draft_key in [k for k in list(st.session_state.keys()) if str(k).startswith("niche_action_draft_")]:
+                st.session_state.pop(draft_key,None)
+            st.session_state.pop("niche_show_draft_preview",None)
+            st.session_state.niche_has_unsaved_draft=False
             st.session_state.niche_selected_order={"merchant_id":active,"order_id":event["order_id"]}
             order=client.get_order(active,event["order_id"])
             evidence=client.get_order_evidence(active,event["order_id"])
-            # Live persistence is Backend-owned and deterministic in Alpha; never send
-            # local free-text or PII to the persistence endpoint. Mock remains local.
-            result=client.create_investigation(active,event["order_id"]) if mode_is_live(client) else investigate_order(order,evidence)
-            if mode_is_live(client):
-                result["root_cause_explanation"]=result.get("explanation") or result.get("summary")
-                result["investigation_status"]="COMPLETED" if result.get("validation_status")=="FALLBACK" else "NEEDS_REVIEW"
-                result["evidence_refs"]=result.get("cited_ids",[])
-                if result.get("validation_status")=="FALLBACK" and result.get("model_version")=="NONE":
-                    result["explanation_source"]="BACKEND_DETERMINISTIC_FALLBACK"
+            # Backend remains authoritative for persisted investigation identity.
+            # The local Agent only drafts a validated explanation; it cannot change
+            # Backend facts/actions or execute a financial operation.
+            backend_investigation = client.create_investigation(active,event["order_id"]) if mode_is_live(client) else {}
+            llm_approved = live_llm_allowed_for_merchant(active, event["order_id"])
+            if llm_approved:
+                result=investigate_order(order,evidence,llm_call=authorized_external_ai_call(active,event["order_id"]))
+            else:
+                from agent.llm_experiment import LLMError
+                result=investigate_order(order,evidence,llm_call=lambda _prompt: (_ for _ in ()).throw(
+                    LLMError("Live LLM is disabled or external-processing consent is not approved.")
+                ))
+            if backend_investigation:
+                result["investigation_id"]=backend_investigation.get("investigation_id")
+                result["backend_investigation_status"]=backend_investigation.get("status")
             st.session_state.niche_selected_order={"merchant_id":active,"order_id":event["order_id"]}
             st.session_state.niche_order_data=order
             st.session_state.niche_evidence=evidence
@@ -372,8 +496,11 @@ def process_event(raw):
             st.session_state.niche_export_artifact={"content":content,"filename":filename,"mime":mime,
                                                     "label":"Evidence Pack export"}
             return {"event_id":event["event_id"],"status":"SUCCESS","message":"Evidence Pack created by Backend. Use the download control in Streamlit."}
-    except DataClientError as exc:
-        if isinstance(exc,(DataAuthenticationError,DataAccessDeniedError)):
+    except Exception as exc:
+        if event.get("event_type") in {"refresh_view", "investigate_order", "select_order"}:
+            invalidate_ai_artifacts(keep_order=False)
+            st.session_state.niche_dashboard = None if event.get("event_type") == "refresh_view" else st.session_state.get("niche_dashboard")
+        if isinstance(exc,DataClientError) and isinstance(exc,(DataAuthenticationError,DataAccessDeniedError)):
             invalidate_protected_context(exc)
         return {"event_id":event["event_id"],"status":"ERROR","message":f"{type(exc).__name__}: {exc}"}
     return {"event_id":event["event_id"],"status":"ERROR","message":"Event has no handler."}
@@ -457,6 +584,132 @@ if component_value is not None:
     if ack!=previous_ack:
         st.rerun()
 
+# Human-in-the-Loop explanation and Action Draft. This is a local review artifact only:
+# it never submits a claim/refund/journal entry or changes Backend-authoritative action fields.
+if st.session_state.get("niche_ai_result"):
+    import json
+    from datetime import datetime, timezone
+    ai_result=st.session_state.niche_ai_result
+    order=st.session_state.get("niche_order_data") or {}
+    st.divider()
+    st.subheader("AI explanation & Human-in-the-Loop Action Draft")
+    source=ai_result.get("explanation_source","STANDARD_RULE_EXPLANATION_VERIFIED_FALLBACK")
+    if source=="LIVE_LLM_VALIDATED_EXPLANATION":
+        st.success("Validated Live LLM explanation · Backend facts and action remain authoritative.")
+    else:
+        st.info("Deterministic explanation · Live LLM disabled, not approved, or safely fell back.")
+    st.write("**Summary**")
+    st.write(ai_result.get("summary",""))
+    st.write("**Root cause explanation**")
+    st.write(ai_result.get("root_cause_explanation",""))
+    st.write("**Backend action (read-only)**")
+    actions=ai_result.get("recommended_actions",[])
+    if actions:
+        for item in actions:
+            st.write(f"- **{item.get('action')}** — {item.get('reason')}")
+    else:
+        st.warning("No action is available. Human review is required.")
+    st.caption("AI cannot execute transactions. Editing this draft does not change Backend status, amount, root cause, evidence or action.")
+    if str(order.get("payment_method") or order.get("channel") or "").upper() == "CASH" or order.get("actual_received_vnd") is not None:
+        st.markdown("**CASH Order Detail**")
+        st.write("Review reason:", order.get("review_reason") or "N/A")
+        st.write("Confidence reason:", order.get("confidence_reason") or "N/A")
+        st.write("Actual received (VND):", order.get("actual_received_vnd") if order.get("actual_received_vnd") is not None else "N/A")
+        st.write("Payout date:", order.get("payout_date") or "N/A (cash orders do not have a bank payout date)")
+    if str(order.get("action_type") or "").upper() == "NO_ACTION_WAIT":
+        st.info("NO_ACTION_WAIT — no financial Action Draft is created or exportable for this order.")
+    else:
+      draft_key=f"niche_action_draft_{st.session_state.get('niche_context_version',0)}_{ai_result.get('order_id','')}"
+      draft=st.session_state.get(draft_key)
+      if not isinstance(draft,dict):
+          draft={
+              "merchant_id":st.session_state.get("niche_active_merchant"),
+              "order_id":ai_result.get("order_id"),
+              "summary":__import__("agent.action_draft",fromlist=["canonical_explanation"]).canonical_explanation(order)[0],
+              "root_cause_explanation":__import__("agent.action_draft",fromlist=["canonical_explanation"]).canonical_explanation(order)[1],
+              "draft_type":"AI_ACTION_DRAFT",
+              "backend_action":actions[0].get("action") if actions else None,
+              "action_reason":__import__("agent.action_draft",fromlist=["canonical_action_reason"]).canonical_action_reason(order),
+              "action_amount_vnd":order.get("action_amount_vnd"),
+              "currency":"VND",
+              "confidence_level":order.get("confidence_level"),
+              "root_cause_code":order.get("root_cause_code"),
+              "backend_status":order.get("status"),
+              "approval_allowed":order.get("approval_allowed"),
+              "insufficient_data":order.get("insufficient_data"),
+              "kpi_excluded":order.get("kpi_excluded",False),
+              "evidence_refs":list(ai_result.get("evidence_refs",[])),
+              "draft_status":"DRAFT",
+              "created_at":datetime.now(timezone.utc).isoformat()
+          }
+          st.session_state[draft_key]=draft
+      with st.form("niche_action_draft_editor",clear_on_submit=False):
+          edited_summary=st.text_area("Edit explanation",value=draft.get("summary",""),max_chars=1200)
+          edited_root=st.text_area("Edit root-cause explanation",value=draft.get("root_cause_explanation",""),max_chars=2000)
+          submitted=st.form_submit_button("Save draft edits")
+      if submitted:
+          from agent.action_draft import validate_human_draft
+          candidate={**draft,"summary":edited_summary,"root_cause_explanation":edited_root}
+          try:
+              validate_human_draft(candidate,order,st.session_state.get("niche_evidence") or [])
+              candidate.update({"draft_status":"EDITED","edited_at":datetime.now(timezone.utc).isoformat()})
+              draft=candidate
+              st.session_state[draft_key]=draft
+              st.session_state.niche_has_unsaved_draft=True
+              st.success("Draft edits validated and saved locally. Backend facts and action were not changed.")
+          except ValueError as exc:
+              invalidate_ai_artifacts(keep_order=True)
+              st.error(f"Draft validation blocked; all prior AI/draft/export artifacts invalidated: {exc}")
+      c1,c2,c3=st.columns(3)
+      with c1:
+          if st.button("Preview draft",key="niche_preview_draft"):
+              st.session_state["niche_show_draft_preview"]=True
+      with c2:
+          if st.button("Regenerate explanation",key="niche_regenerate_explanation"):
+              try:
+                  if live_llm_allowed_for_merchant(st.session_state.get("niche_active_merchant"), order.get("order_id")):
+                      regenerated=investigate_order(order,st.session_state.get("niche_evidence") or [],
+                          llm_call=authorized_external_ai_call(st.session_state.get("niche_active_merchant"),order.get("order_id")))
+                  else:
+                      from agent.llm_experiment import LLMError
+                      regenerated=investigate_order(order,st.session_state.get("niche_evidence") or [],
+                          llm_call=lambda _prompt: (_ for _ in ()).throw(LLMError("Merchant-specific AI processing consent is not active.")))
+                  st.session_state.niche_ai_result=regenerated
+                  st.session_state[draft_key]=None
+                  st.session_state.niche_has_unsaved_draft=False
+                  st.rerun()
+              except Exception as exc:
+                  st.error(f"Regeneration failed safely: {type(exc).__name__}: {exc}")
+      with c3:
+          if st.button("Reject draft",key="niche_reject_draft"):
+              st.session_state[draft_key]={"merchant_id":draft.get("merchant_id"),"order_id":draft.get("order_id"),
+                  "draft_status":"REJECTED","rejected_at":datetime.now(timezone.utc).isoformat()}
+              st.session_state.niche_has_unsaved_draft=False
+              st.info("Draft rejected locally. No Backend proposal or financial action was created.")
+      if st.session_state.get("niche_show_draft_preview"):
+          st.json(st.session_state.get(draft_key))
+      current_draft=st.session_state.get(draft_key) or {}
+      if current_draft.get("draft_status") not in {"REJECTED"}:
+          from agent.action_draft import validate_human_draft
+          try:
+              validate_human_draft(current_draft,order,st.session_state.get("niche_evidence") or [])
+              draft_export_valid=True
+          except ValueError as exc:
+              draft_export_valid=False
+              st.warning(f"Export blocked until draft validation passes: {exc}")
+          if draft_export_valid:
+              st.download_button(
+                  "Export Action Draft (JSON)",
+                  data=json.dumps(current_draft,ensure_ascii=False,indent=2).encode("utf-8"),
+                  file_name=f"{current_draft.get('order_id','order')}_action_draft.json",
+                  mime="application/json",
+                  key="niche_action_draft_export",
+                  help="Exports a human-review draft only; it does not execute or submit a transaction."
+              )
+      if st.button("Discard local draft",key="niche_discard_action_draft"):
+          st.session_state.pop(draft_key,None)
+          st.session_state.niche_has_unsaved_draft=False
+          st.rerun()
 # Backend-generated files are downloaded by Streamlit, not fabricated in browser JavaScript.
 _export=st.session_state.get("niche_export_artifact")
 if _export:

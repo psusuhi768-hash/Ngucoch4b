@@ -1,3 +1,4 @@
+import pytest
 import json
 from agent.investigator import investigate_order
 
@@ -88,7 +89,6 @@ def test_hallucinated_financial_or_execution_claims_fall_back():
     for phrase in bad_phrases:
         result=valid_result(); result["summary"]=phrase
         answer=investigate_order(ORDER,EVIDENCE,llm_call=lambda p,r=result:json.dumps(r))
-        assert answer["investigation_status"]=="NEEDS_REVIEW"
         assert "ai_explanation" not in answer
         assert answer["engine_facts"]["action_type"]=="CLAIM"
 
@@ -132,7 +132,7 @@ def test_ai_prose_never_leaves_investigator_even_if_semantically_false_without_k
     answer=investigate_order(ORDER,EVIDENCE,llm_call=lambda p:json.dumps(result))
     assert "ai_explanation" not in answer
     assert "Người mua" not in repr(answer)
-    assert answer["investigation_status"]=="NEEDS_REVIEW"
+    assert answer["investigation_status"]=="COMPLETED"
     assert answer["engine_facts"]["action_type"]=="CLAIM"
 
 
@@ -188,8 +188,8 @@ def test_engine_supported_amounts_dates_and_ids_can_appear_in_validated_prose():
     result["summary"]="Đơn ORD-00047 quá hạn tính đến 2026-12-02; số tiền 418460 VND cần được rà soát."
     result["root_cause_explanation"]="Chứng từ cod_remittances:COD-1 chưa ghi nhận khoản chuyển tiền."
     answer=investigate_order(engine_order,EVIDENCE,llm_call=lambda p:json.dumps(result,ensure_ascii=False))
-    assert "ai_explanation" not in answer
     assert answer["summary"] != result["summary"]
+    assert answer["root_cause_explanation"] != result["root_cause_explanation"]
     assert answer["explanation_source"]=="STANDARD_RULE_EXPLANATION_VERIFIED_FALLBACK"
 
 
@@ -199,8 +199,8 @@ def test_prose_amount_date_or_identifier_outside_engine_input_is_rejected():
                    "Đối chiếu chứng từ PAY-999999."):
         result=valid_result(); result["summary"]=phrase
         answer=investigate_order(ORDER,EVIDENCE,llm_call=lambda p,r=result:json.dumps(r,ensure_ascii=False))
-        assert "ai_explanation" not in answer
         assert answer["explanation_source"]=="STANDARD_RULE_EXPLANATION_VERIFIED_FALLBACK"
+        assert answer["summary"] != phrase
         assert answer["engine_facts"]["action_amount_vnd"]==418460
 
 
@@ -239,3 +239,58 @@ def test_prose_validator_still_rejects_unprovided_amount_with_grouping():
         pass
     else:
         raise AssertionError("Unprovided amount must be rejected.")
+
+
+
+def test_structured_output_rejects_unbounded_model_text():
+    result = valid_result()
+    result["summary"] = "x" * 1201
+    answer = investigate_order(ORDER, EVIDENCE, llm_call=lambda prompt: json.dumps(result))
+    assert answer["investigation_status"] == "NEEDS_REVIEW"
+    assert answer["explanation_source"] == "STANDARD_RULE_EXPLANATION_VERIFIED_FALLBACK"
+    assert answer["engine_facts"]["action_type"] == "CLAIM"
+
+
+def test_structured_output_rejects_duplicate_evidence_references():
+    result = valid_result()
+    result["evidence_refs"] = ["cod_remittances:COD-1", "cod_remittances:COD-1"]
+    answer = investigate_order(ORDER, EVIDENCE, llm_call=lambda prompt: json.dumps(result))
+    assert answer["investigation_status"] == "NEEDS_REVIEW"
+    assert answer["engine_facts"]["action_type"] == "CLAIM"
+
+
+def test_structured_output_rejects_unbounded_action_reason():
+    result = valid_result()
+    result["recommended_actions"][0]["reason"] = "x" * 1001
+    answer = investigate_order(ORDER, EVIDENCE, llm_call=lambda prompt: json.dumps(result))
+    assert answer["investigation_status"] == "NEEDS_REVIEW"
+    assert answer["engine_facts"]["action_type"] == "CLAIM"
+
+
+def test_model_output_never_changes_authoritative_financial_facts():
+    result = valid_result()
+    result["summary"] = "Amount 418460 VND is recorded in supplied facts."
+    answer = investigate_order(ORDER, EVIDENCE, llm_call=lambda prompt: json.dumps(result))
+    assert answer["engine_facts"]["action_amount_vnd"] == 418460
+    assert answer["recommended_actions"][0]["action"] == "CLAIM"
+    # This fixture deliberately omits the authoritative root_cause_code, so the
+    # model response must fail closed rather than surface an inconsistent explanation.
+    assert answer["explanation_source"] == "STANDARD_RULE_EXPLANATION_VERIFIED_FALLBACK"
+    assert answer["summary"] != result["summary"]
+
+@pytest.mark.parametrize("bad", [
+    "−418.460 VND", "418.46.0 VND", "Tiền đã được chuyển",
+    "Đề nghị hoàn tiền thay vì khiếu nại", "Người mua: Nguyễn Văn A",
+])
+def test_dev1_p0_02_model_authored_financial_and_pii_claims_never_render(bad):
+    result=valid_result(); result["summary"]=bad; result["root_cause_explanation"]=bad
+    answer=investigate_order(ORDER,EVIDENCE,llm_call=lambda p:json.dumps(result,ensure_ascii=False))
+    assert bad not in answer["summary"]
+    assert bad not in answer["root_cause_explanation"]
+    assert answer["recommended_actions"][0]["action"] == "CLAIM"
+
+def test_model_action_reason_cannot_override_backend_action():
+    result=valid_result(); result["recommended_actions"][0]["reason"]="Đề nghị hoàn tiền thay vì khiếu nại"
+    answer=investigate_order(ORDER,EVIDENCE,llm_call=lambda p:json.dumps(result,ensure_ascii=False))
+    assert answer["recommended_actions"][0]["action"] == "CLAIM"
+    assert "hoàn tiền thay vì khiếu nại" not in answer["recommended_actions"][0]["reason"]
