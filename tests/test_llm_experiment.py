@@ -46,7 +46,7 @@ def _install_fake_transport(monkeypatch, handler):
 
     # Production imports build_opener from urllib.request at call time.
     monkeypatch.setattr(
-        "urllib.request.build_opener",
+        "agent.llm_experiment.build_opener",
         lambda *handlers: FakeOpener(),
     )
 
@@ -166,7 +166,7 @@ def test_direct_call_llm_without_authorization_never_reaches_network(monkeypatch
         calls.append((args, kwargs))
         raise AssertionError("Network transport must not be created.")
 
-    monkeypatch.setattr("urllib.request.build_opener", forbidden_transport)
+    monkeypatch.setattr("agent.llm_experiment.build_opener", forbidden_transport)
     cfg = LLMConfig(
         "test-key",
         "https://tokenharbor.ai/v1/chat/completions",
