@@ -51,7 +51,9 @@ class DataClient:
     @classmethod
     def from_env(cls, **kwargs): return cls(**kwargs)
     def _check_merchant_access(self, merchant_id):
-        if not isinstance(merchant_id,str) or not merchant_id: raise ValueError("merchant_id must be non-empty.")
+        import re
+        if not isinstance(merchant_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", merchant_id):
+            raise DataValidationError("merchant_id must be a valid identifier (1-64 letters, digits, '_' or '-').")
         if self.allowed_merchant_ids is not None and merchant_id not in self.allowed_merchant_ids:
             raise DataAccessDeniedError("Merchant is not included in the authenticated session scope.")
     @staticmethod
@@ -446,8 +448,8 @@ class DataClient:
             raise DataAPIError("External AI Consent is unavailable in Mock Preview.")
         path=f"/api/v1/merchants/{self._path_id(merchant_id,'merchant_id')}/external-ai-consents"
         rows=self._api_records(self._request("GET",path),"external AI consents")
-        if any(r.get("merchant_id") not in (None,merchant_id) for r in rows):
-            raise DataAccessDeniedError("External AI consent response crosses merchant scope.")
+        if any(r.get("merchant_id") != merchant_id for r in rows):
+            raise DataAccessDeniedError("External AI consent response is missing exact merchant scope or crosses merchant scope.")
         return rows
 
     def grant_external_ai_consent(self, merchant_id, *, expiry):
@@ -484,7 +486,8 @@ class DataClient:
         from datetime import datetime, timezone
         self._check_merchant_access(merchant_id)
         if self.mode != "api": raise DataAPIError("External AI authorization is unavailable in Mock Preview.")
-        if not isinstance(order_id,str) or not order_id.strip(): raise DataValidationError("order_id is required.")
+        if not isinstance(order_id, str) or not order_id.strip() or order_id != order_id.strip():
+            raise DataValidationError("order_id must be a non-empty identifier without surrounding whitespace.")
         path=f"/api/v1/merchants/{self._path_id(merchant_id,'merchant_id')}/external-ai-consents/authorize"
         body={"order_id":order_id,"provider":self.EXTERNAL_AI_PROVIDER,
               "model":self.EXTERNAL_AI_MODEL,"base_url":self.EXTERNAL_AI_BASE_URL}
@@ -499,9 +502,14 @@ class DataClient:
         scope=result.get("data_scope")
         if scope != self.EXTERNAL_AI_SCOPE:
             raise DataAccessDeniedError("External AI authorization data scope mismatch.")
-        if not result.get("consent_id") or not result.get("authorization_id"):
-            raise DataAccessDeniedError("External AI authorization identifiers are missing.")
-        try: expiry=datetime.fromisoformat(str(result.get("expiry","")).replace("Z","+00:00"))
+        for field in ("consent_id", "authorization_id"):
+            value = result.get(field)
+            if not isinstance(value, str) or not value.strip() or value != value.strip():
+                raise DataAccessDeniedError("External AI authorization identifiers are missing or invalid.")
+        expiry_value = result.get("expiry")
+        if not isinstance(expiry_value, str):
+            raise DataAccessDeniedError("External AI authorization expiry is invalid.")
+        try: expiry=datetime.fromisoformat(expiry_value.replace("Z","+00:00"))
         except ValueError as exc: raise DataAccessDeniedError("External AI authorization expiry is invalid.") from exc
         if expiry.tzinfo is None or expiry.utcoffset() is None or expiry <= datetime.now(timezone.utc):
             raise DataAccessDeniedError("External AI authorization is expired or timezone-naive.")
