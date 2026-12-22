@@ -83,7 +83,7 @@ def test_call_llm_rejects_unexpected_response(monkeypatch):
 
     with pytest.raises(LLMError, match="did not contain"):
         from agent.provider_boundary import ProviderAuthorization, _ISSUER
-        call_llm("Test prompt", config=cfg, _authorization=ProviderAuthorization("MCH-018","ORD-00047",_ISSUER))
+        call_llm("Test prompt", config=cfg, _authorization=_valid_permit())
 
 
 def test_call_llm_uses_documented_system_prompt(monkeypatch):
@@ -98,7 +98,7 @@ def test_call_llm_uses_documented_system_prompt(monkeypatch):
     monkeypatch.setattr("urllib.request.build_opener", lambda *handlers: FakeOpener())
     cfg = LLMConfig("test-key", "https://tokenharbor.ai/v1/chat/completions", "claude-fable-5.2")
     from agent.provider_boundary import ProviderAuthorization, _ISSUER
-    call_llm("safe prompt", config=cfg, _authorization=ProviderAuthorization("MCH-018","ORD-00047",_ISSUER))
+    call_llm("safe prompt", config=cfg, _authorization=_valid_permit())
     assert captured["payload"]["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT}
 
 
@@ -107,7 +107,7 @@ def test_live_llm_is_disabled_by_default(monkeypatch):
     cfg=LLMConfig("test-key","https://example.test","claude-fable-5.2")
     with pytest.raises(LLMError,match="disabled by default"):
         from agent.provider_boundary import ProviderAuthorization, _ISSUER
-        call_llm("safe synthetic prompt",config=cfg, _authorization=ProviderAuthorization("MCH-018","ORD-00047",_ISSUER))
+        call_llm("safe synthetic prompt",config=cfg, _authorization=_valid_permit())
 
 
 def test_explicit_config_cannot_bypass_recipient_or_model_policy(monkeypatch):
@@ -117,12 +117,12 @@ def test_explicit_config_cannot_bypass_recipient_or_model_policy(monkeypatch):
                        model="claude-fable-5.2")
     with pytest.raises(LLMError, match="endpoint"):
         from agent.provider_boundary import ProviderAuthorization, _ISSUER
-        call_llm("synthetic only", config=config, _authorization=ProviderAuthorization("MCH-018","ORD-00047",_ISSUER))
+        call_llm("synthetic only", config=config, _authorization=_valid_permit())
     config = LLMConfig(api_key="test", base_url="https://tokenharbor.ai/v1/chat/completions",
                        model="other-model")
     with pytest.raises(LLMError, match="model"):
         from agent.provider_boundary import ProviderAuthorization, _ISSUER
-        call_llm("synthetic only", config=config, _authorization=ProviderAuthorization("MCH-018","ORD-00047",_ISSUER))
+        call_llm("synthetic only", config=config, _authorization=_valid_permit())
 
 def test_direct_call_llm_without_authorization_never_reaches_network(monkeypatch):
     monkeypatch.setenv("ENABLE_LIVE_LLM", "true")
