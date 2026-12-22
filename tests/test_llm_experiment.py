@@ -5,6 +5,23 @@ import pytest
 
 from agent.llm_experiment import LLMConfig, LLMError, call_llm
 
+from datetime import datetime, timedelta, timezone
+
+
+def _valid_permit():
+    from agent.provider_boundary import ProviderAuthorization, _ISSUER
+    return ProviderAuthorization(
+        merchant_id="MCH-018", order_id="ORD-00047",
+        consent_id="CONSENT-001", authorization_id="AUTH-001",
+        consent_purpose="AI_ASSISTED_INVESTIGATION",
+        consent_text_version="external-ai-v1-2026-12-20",
+        provider="TokenHarbor", model="claude-fable-5.2",
+        base_url="https://tokenharbor.ai/v1/chat/completions",
+        data_scope=("EXTERNAL_AI_PROCESSING",),
+        expiry=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+        _issuer=_ISSUER,
+    )
+
 
 class FakeResponse:
     def __init__(self, body: dict):
@@ -43,7 +60,7 @@ def test_call_llm_returns_assistant_text(monkeypatch):
     )
 
     from agent.provider_boundary import ProviderAuthorization, _ISSUER
-    result = call_llm("Explain this synthetic finding.", config=cfg, _authorization=ProviderAuthorization("MCH-018","ORD-00047",_ISSUER))
+    result = call_llm("Explain this synthetic finding.", config=cfg, _authorization=_valid_permit())
 
     assert result == "Human review is recommended."
     assert captured["url"] == cfg.base_url
