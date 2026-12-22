@@ -70,3 +70,57 @@ def test_blocked_save_invalidates_old_export_and_draft():
     assert state["niche_export_artifact"] is None
     assert not any(k.startswith("niche_action_draft_") for k in state)
     assert state["niche_order_data"] == {"order_id":"ORD-00047"}
+
+from datetime import datetime, timedelta, timezone
+
+
+def _valid_backend_authorization():
+    return {
+        "authorized": True,
+        "merchant_id": "MCH-018",
+        "order_id": "ORD-00047",
+        "consent_purpose": "AI_ASSISTED_INVESTIGATION",
+        "consent_text_version": "external-ai-v1-2026-12-20",
+        "provider": "TokenHarbor",
+        "model": "claude-fable-5.2",
+        "base_url": "https://tokenharbor.ai/v1/chat/completions",
+        "data_scope": ["EXTERNAL_AI_PROCESSING"],
+        "consent_id": "CONSENT-001",
+        "authorization_id": "AUTH-001",
+        "expiry": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+    }
+
+
+@pytest.mark.parametrize("decision", [
+    True,
+    {"authorized": True},
+    {**_valid_backend_authorization(), "order_id": "ORD-OTHER"},
+    {**_valid_backend_authorization(), "provider": "OtherProvider"},
+    {k: v for k, v in _valid_backend_authorization().items() if k != "authorization_id"},
+])
+def test_incomplete_or_mismatched_backend_authorization_blocks_provider(decision):
+    authorize = Mock(return_value=decision)
+    provider = Mock()
+    with pytest.raises(PermissionError):
+        invoke_authorized_provider(
+            merchant_id="MCH-018", order_id="ORD-00047",
+            current_merchant="MCH-018", local_gate=True,
+            authorize=authorize, provider=provider, prompt="synthetic prompt",
+        )
+    authorize.assert_called_once_with("MCH-018", "ORD-00047")
+    provider.assert_not_called()
+
+
+def test_complete_backend_authorization_allows_single_provider_call():
+    authorize = Mock(return_value=_valid_backend_authorization())
+    provider = Mock(return_value="ok")
+    result = invoke_authorized_provider(
+        merchant_id="MCH-018", order_id="ORD-00047",
+        current_merchant="MCH-018", local_gate=True,
+        authorize=authorize, provider=provider, prompt="synthetic prompt",
+    )
+    assert result == "ok"
+    provider.assert_called_once()
+    permit = provider.call_args.kwargs["_authorization"]
+    from agent.provider_boundary import is_valid_provider_authorization
+    assert is_valid_provider_authorization(permit)
