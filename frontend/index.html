@@ -15,6 +15,23 @@
       background-color: #F8FAFC;
       color: #0F172A;
     }
+    html, body {
+      height: 100%;
+      overflow: hidden;
+    }
+    body > header,
+    #niche-data-mode-banner,
+    body > [class~="xl:hidden"] {
+      flex-shrink: 0;
+    }
+    #main-content {
+      min-height: 0;
+      overflow-y: auto;
+    }
+    #sidebar {
+      overflow-y: auto;
+    }
+
     .tabular-nums {
       font-variant-numeric: tabular-nums;
     }
