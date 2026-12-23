@@ -31,6 +31,7 @@ def _snapshot(merchant_id, total_orders, order_id):
         'merchant_name': 'E2E scoped merchant',
         'dashboard': {
             'summary': {
+                'merchant_id': merchant_id,
                 'as_of_date': '2026-12-23',
                 'total_orders': total_orders,
                 'matched_orders': 0,
@@ -41,7 +42,8 @@ def _snapshot(merchant_id, total_orders, order_id):
             },
             'orders': ([{'merchant_id': merchant_id, 'order_id': order_id, 'status': 'NEEDS_REVIEW'}] if order_id else []),
             'exceptions': [], 'watchlist': [], 'proposals': [], 'channels': [],
-            'channel_recommendations': [], 'consents': [], 'audit': [], 'cash_alerts': [],
+            'channel_recommendations': [], 'consents': [], 'audit': [],
+            'cash_alerts': [{'merchant_id': merchant_id, 'alert_type': 'CASH_TEST', 'difference_vnd': 0}],
         },
         'evidence': [],
     }
@@ -59,37 +61,48 @@ def run_context_reset_scenarios(page, frame):
            'merchant_id': 'MCH-011', 'ui_payload': _snapshot('MCH-011', 3, 'E2E-NEW-011')}
     _send_bridge_config(page, cfg)
     frame.locator('#niche-verified-backend-panel').get_by_text('3', exact=True).wait_for(timeout=10000)
-    if frame.get_by_text('E2E-OLD-018', exact=True).count():
+    if frame.locator('#main-content').get_by_text('E2E-OLD-018', exact=False).count():
         raise RuntimeError('Tenant isolation failed: previous merchant order remains visible.')
-    print('PASS browser scenario: context reset + tenant isolation')
+    print('PASS browser scenario (synthetic bridge): context reset + tenant isolation')
 
     # Same context version: null snapshot must still clear the prior tenant state.
     cfg = {'mode': 'api', 'role': 'ACCOUNTANT', 'context_version': 711,
            'merchant_id': 'MCH-011', 'ui_payload': None}
     _send_bridge_config(page, cfg)
     frame.get_by_text('Live API snapshot is missing, null, or mismatched.', exact=False).wait_for(timeout=10000)
-    if frame.get_by_text('E2E-NEW-011', exact=True).count() or frame.get_by_text('3', exact=True).count():
+    if frame.locator('#main-content').get_by_text('E2E-NEW-011', exact=False).count() or frame.get_by_text('3', exact=True).count():
         raise RuntimeError('Fail-closed failed: stale tenant data remained after null snapshot.')
-    print('PASS browser scenario: missing/null snapshot at unchanged context version')
+    print('PASS browser scenario (synthetic bridge): missing/null snapshot at unchanged context version')
 
     # A payload for another merchant must be rejected even if bridge merchant_id differs.
     cfg = {'mode': 'api', 'role': 'ACCOUNTANT', 'context_version': 711,
            'merchant_id': 'MCH-018', 'ui_payload': _snapshot('MCH-011', 99, 'E2E-MISMATCH')}
     _send_bridge_config(page, cfg)
     frame.get_by_text('Live API snapshot is missing, null, or mismatched.', exact=False).wait_for(timeout=10000)
-    if frame.get_by_text('E2E-MISMATCH', exact=True).count() or frame.get_by_text('99', exact=True).count():
+    if frame.locator('#main-content').get_by_text('E2E-MISMATCH', exact=False).count() or frame.get_by_text('99', exact=True).count():
         raise RuntimeError('Fail-closed failed: mismatched merchant snapshot was rendered.')
-    print('PASS browser scenario: mismatched merchant snapshot rejected')
+    print('PASS browser scenario (synthetic bridge): mismatched merchant snapshot rejected')
 
     # Valid recovery without changing context_version must render the new verified snapshot.
     cfg = {'mode': 'api', 'role': 'ACCOUNTANT', 'context_version': 711,
            'merchant_id': 'MCH-018', 'ui_payload': _snapshot('MCH-018', 5, 'E2E-RECOVER-018')}
     _send_bridge_config(page, cfg)
     frame.locator('#niche-verified-backend-panel').get_by_text('5', exact=True).wait_for(timeout=10000)
-    if frame.get_by_text('E2E-RECOVER-018', exact=True).count() == 0:
+    if frame.locator('#main-content').get_by_text('E2E-RECOVER-018', exact=False).count() == 0:
         # The queue may render the order only in its view; verified panel should still identify merchant.
         frame.get_by_text('MCH-018', exact=True).wait_for(timeout=5000)
-    print('PASS browser scenario: valid snapshot recovery')
+    print('PASS browser scenario (synthetic bridge): valid snapshot recovery')
+
+    # Same envelope but a foreign summary: do not render its financial values.
+    foreign = _snapshot('MCH-018', 88, 'E2E-FOREIGN')
+    foreign['dashboard']['summary']['merchant_id'] = 'MCH-011'
+    cfg = {'mode': 'api', 'role': 'ACCOUNTANT', 'context_version': 711,
+           'merchant_id': 'MCH-018', 'ui_payload': foreign}
+    _send_bridge_config(page, cfg)
+    frame.get_by_text('Live API snapshot is missing, null, or mismatched.', exact=False).wait_for(timeout=10000)
+    if frame.locator('#niche-verified-backend-panel').count():
+        raise RuntimeError('Foreign summary was rendered.')
+    print('PASS browser scenario (synthetic bridge): foreign summary blocked')
 
 def main():
     parser=argparse.ArgumentParser()
@@ -114,6 +127,7 @@ def main():
             print('PASS: Live API session authenticated in Streamlit (token not printed).')
         else:
             print('NOTE: NICHE_API_TOKEN not set; checking shell/iframe rendering only.')
+        page.frame_locator('iframe[title="app.niche_po_frontend"]').locator('#main-content').wait_for(state='attached', timeout=180000)
         frame=None
         for candidate in page.frames:
             try:
@@ -127,6 +141,13 @@ def main():
             detail=sidebar_error.first.inner_text(timeout=2000) if sidebar_error.count() else 'No PO iframe found.'
             raise RuntimeError(f'PO frontend iframe did not render #main-content. {detail}')
         frame.locator('#main-content').wait_for(state='attached',timeout=15000)
+        if token:
+            panel = frame.locator('#niche-verified-backend-panel')
+            panel.get_by_text('Verified backend data · LIVE API', exact=True).wait_for(timeout=180000)
+            expected_merchant = os.getenv('NICHE_EXPECTED_MERCHANT')
+            if expected_merchant:
+                panel.get_by_text(expected_merchant, exact=True).wait_for(timeout=10000)
+                print('PASS: actual Live API merchant scope', expected_merchant)
         # Exercise every top-level, read-only PO view; no Governance/Consent writes are sent.
         for nav_id in ('dashboard','queue','pending','channels','consent'):
             button=frame.locator(f'[data-nav="{nav_id}"]')

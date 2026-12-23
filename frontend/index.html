@@ -624,9 +624,38 @@
 
     function closeModal() {
       const root = document.getElementById('modal-root');
-      root.classList.add('hidden');
-      root.classList.remove('flex');
+      const card = document.getElementById('modal-card');
+      if (root) { root.classList.add('hidden'); root.classList.remove('flex'); }
+      if (card) card.replaceChildren();
       state.hasUnsavedDraft = false;
+    }
+
+    function clearTenantContext(message) {
+      state.merchants = {};
+      state.activeMerchantId = null;
+      state.selectedOrderId = null;
+      state.activeView = 'dashboard';
+      state.queueSubTab = 'all';
+      state.queueSearch = '';
+      state.queueChannelFilter = 'ALL';
+      state.consentSubTab = 'gate';
+      state.consentCheckboxChecked = false;
+      state.hasUnsavedDraft = false;
+      state.authenticatedActor = null;
+      closeModal();
+      const main = document.getElementById('main-content');
+      if (main) {
+        main.replaceChildren();
+        const notice = document.createElement('section');
+        notice.style.cssText = 'max-width:900px;margin:48px auto;padding:28px;border:1px solid #fecaca;border-radius:14px;background:#fff;color:#0f172a';
+        notice.textContent = message || 'Merchant context is unavailable. Financial data is hidden until a valid snapshot is verified.';
+        main.appendChild(notice);
+      }
+      for (const id of ['sidebar-nav', 'toast-root']) document.getElementById(id)?.replaceChildren();
+      const session = document.getElementById('sidebar-user-id');
+      if (session) session.textContent = 'Session: context not verified';
+      const avatar = document.getElementById('role-avatar');
+      if (avatar) avatar.textContent = '—';
     }
 
     // =========================================================================
@@ -1829,8 +1858,13 @@
     // 10. MAIN RENDER & EVENT WIRING
     // =========================================================================
     function renderApp() {
-      renderSidebar();
       const main = document.getElementById('main-content');
+      const merchant = getMerchant();
+      if (!merchant || !Array.isArray(merchant.orders) || !merchant.kpis) {
+        clearTenantContext();
+        return;
+      }
+      renderSidebar();
 
       if (state.activeView === 'dashboard') {
         main.innerHTML = renderDashboard();
@@ -1966,10 +2000,13 @@
   let lastAckId = null;
   let lastContextVersion = null;
   let config = { mode: "mock", context_version: 0, merchant_id: null };
+  let verifiedLivePayload = null;
+  let draftContext = null;
   function post(type, payload) {
     window.parent.postMessage(Object.assign({isStreamlitMessage:true,type}, payload || {}), "*");
   }
   function emit(eventType, merchantId, orderId, extra) {
+    if (isLive() && !verifiedLivePayload && eventType !== "merchant_changed" && eventType !== "refresh_view") return;
     const event = {
       event_type: eventType,
       event_id: "niche-" + Date.now() + "-" + (++sequence),
@@ -2011,7 +2048,7 @@
     if (!target) return;
     event.preventDefault(); event.stopImmediatePropagation();
     const order=state.merchants[state.activeMerchantId]?.orders?.find(o=>o.orderId===state.selectedOrderId);
-    if (!isLive()) { toast("Governance writes require Live API mode.","warning"); return; }
+    if (!isLive() || !verifiedLivePayload || state.activeMerchantId !== config.merchant_id) { toast("Governance writes require a verified Live API merchant snapshot.","warning"); return; }
     if (target.matches('[data-action="export_pack"]')) {
       if (!order) { toast("Select an order first.","warning"); return; }
       emit("export_evidence_pack",config.merchant_id,order.orderId,{format:"json"}); return;
@@ -2023,14 +2060,14 @@
       emit("grant_consent",config.merchant_id,null,{consent_text_version:(state.merchants[state.activeMerchantId]?.consent?.termsVersion && state.merchants[state.activeMerchantId].consent.termsVersion !== "N/A" ? state.merchants[state.activeMerchantId].consent.termsVersion : "v1.0-2026-12"),data_scope:["VERIFIED_REVENUE","CHANNEL_DIAGNOSTICS"],expiry}); return;
     }
     if (target.id==="btn-withdraw-consent") {
-      const rows=config.ui_payload?.dashboard?.consents || []; const now=Date.now(); const active=[...rows].reverse().find(x=>x.status==="GRANTED" && Number.isFinite(Date.parse(x.expiry || "")) && Date.parse(x.expiry)>now);
+      const rows=verifiedLivePayload?.dashboard?.consents || []; const now=Date.now(); const active=[...rows].reverse().find(x=>x.status==="GRANTED" && Number.isFinite(Date.parse(x.expiry || "")) && Date.parse(x.expiry)>now);
       if (!active?.consent_id) { toast("No active Backend consent found.","warning"); return; }
       if (confirm("Withdraw the active merchant consent?")) emit("withdraw_consent",config.merchant_id,null,{consent_id:active.consent_id}); return;
     }
     if (target.id==="btn-rm-log-access") { toast("RM access is read-only and logged by the Backend diagnostics endpoint.","info"); return; }
     const action=target.getAttribute("data-action");
     if (!order) { toast("Select an order first.","warning"); return; }
-    const matching=(config.ui_payload?.dashboard?.proposals || []).filter(x=>x.order_id===order.orderId);
+    const matching=(verifiedLivePayload?.dashboard?.proposals || []).filter(x=>x.order_id===order.orderId);
     if (matching.length>1 && action!=="create_proposal" && action!=="mark_no_action") { toast("Multiple proposals found; refusing to guess a proposal_id.","warning"); return; }
     const p=matching.length===1?matching[0]:null;
     const reason=(a)=>{
@@ -2078,13 +2115,20 @@
   if (modalRoot && typeof MutationObserver !== "undefined") {
     const draftObserver = new MutationObserver(function () {
       const isClosed = modalRoot.classList.contains("hidden");
-      if (isClosed) emit("draft_state_changed", config.merchant_id, null, {has_unsaved_draft:false});
+      if (isClosed && draftContext && verifiedLivePayload &&
+          draftContext.merchant_id === config.merchant_id && draftContext.context_version === config.context_version) {
+        draftContext = null;
+        state.hasUnsavedDraft = false;
+        emit("draft_state_changed", config.merchant_id, null, {has_unsaved_draft:false});
+      }
     });
     draftObserver.observe(modalRoot, {attributes:true, attributeFilter:["class"]});
   }
   document.addEventListener("input", function (event) {
     const modal = document.getElementById("modal-root");
     if (modal && !modal.classList.contains("hidden") && event.target && modal.contains(event.target)) {
+      state.hasUnsavedDraft = true;
+      draftContext = {merchant_id:config.merchant_id, context_version:config.context_version};
       emit("draft_state_changed", config.merchant_id, null, {has_unsaved_draft:true});
     }
   }, true);
@@ -2123,20 +2167,52 @@
     return mode !== "api";
   }
 
+  function validateLiveSnapshot(payload, mid) {
+    const object = x => x && typeof x === "object" && !Array.isArray(x);
+    if (!object(payload) || payload.mode !== "api" || !mid || payload.merchant_id !== mid ||
+        !object(payload.dashboard) || !object(payload.dashboard.summary) ||
+        payload.dashboard.summary.merchant_id !== mid) return false;
+    const d = payload.dashboard;
+    // Required scope on canonical rows; optional only for projections without a merchant field.
+    for (const key of ["orders","exceptions","watchlist","manual_review","channels","channel_recommendations","proposals"]) {
+      const rows = d[key];
+      if (rows != null && (!Array.isArray(rows) || rows.some(o => !object(o) || !(o.merchant_id===mid)))) return false;
+    }
+    if (!Array.isArray(d.orders) || !Array.isArray(d.channels)) return false;
+    for (const key of ["cash_alerts","consents","audit"]) {
+      const rows = d[key];
+      if (rows != null && (!Array.isArray(rows) || rows.some(o => !object(o) || ("merchant_id" in o && o.merchant_id !== mid)))) return false;
+    }
+    const selected = payload.order;
+    if (selected != null && (!object(selected) || selected.merchant_id !== mid || typeof selected.order_id !== "string" || !selected.order_id)) return false;
+    const evidence = payload.evidence;
+    if (evidence != null && (!Array.isArray(evidence) || evidence.some(e =>
+        !object(e) || !selected || !(e.merchant_id===mid) || !(e.order_id===selected.order_id)))) return false;
+    const inv = payload.investigation;
+    if (inv != null && (!object(inv) || !selected || inv.order_id !== selected.order_id ||
+        ("merchant_id" in inv && inv.merchant_id !== mid))) return false;
+    return true;
+  }
+
   function applyLiveState(payload) {
-    if (!payload || !["api","mock"].includes(payload.mode) || !payload.merchant_id || !payload.dashboard) return;
+    if (!payload || payload.mode !== "api" || !payload.dashboard || !payload.dashboard.summary ||
+        !validateLiveSnapshot(payload, config.merchant_id)) {
+      clearTenantContext("Live API snapshot is missing or invalid. Financial data is hidden until the Backend returns a valid merchant snapshot.");
+      return false;
+    }
     try {
       const d=payload.dashboard, summary=d.summary || {}, mid=payload.merchant_id;
-      const m=state.merchants[mid] || {id:mid};
+      const m={id:mid};
       const safeText=(v)=>v===null||v===undefined?"N/A":String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
       const proposals=Array.isArray(d.proposals)?d.proposals:[];
       const proposalsByOrder=new Map();
       proposals.filter(p=>p && p.order_id).forEach(p=>{
         const rows=proposalsByOrder.get(p.order_id)||[]; rows.push(p); proposalsByOrder.set(p.order_id,rows);
       });
-      const evidenceForSelected=(payload.order && payload.order.order_id===payload.order.order_id && Array.isArray(payload.evidence))?payload.evidence:[];
       const orderRows=Array.isArray(d.orders)?d.orders:[];
       const selected=payload.order && payload.order.merchant_id===mid ? payload.order : null;
+      const evidenceForSelected=selected && Array.isArray(payload.evidence)
+        ? payload.evidence.filter(e=>e.merchant_id===mid && e.order_id===selected.order_id) : [];
       let sourceOrders=orderRows;
       if (selected) {
         const found=sourceOrders.some(o=>o.order_id===selected.order_id);
@@ -2164,11 +2240,12 @@
         effectiveFeeRate:summary.effective_fee_pct ?? null,
         avgSettlementDays:summary.median_settlement_business_days ?? null
       };
-      m.cashAlert=(Array.isArray(d.cash_alerts)&&d.cash_alerts.length)?{
-        code:safeText(d.cash_alerts[0].alert_type || d.cash_alerts[0].code || "OPERATIONAL_ALERT"),
-        businessDate:safeText(d.cash_alerts[0].business_date || d.cash_alerts[0].as_of_date),
-        varianceVnd:d.cash_alerts[0].difference_vnd ?? d.cash_alerts[0].variance_vnd ?? null,
-        message:safeText(d.cash_alerts[0].message || "Internal operational review only; no third-party claim.")
+      const scopedCashAlerts=(Array.isArray(d.cash_alerts)?d.cash_alerts:[]).filter(a=>a && (!("merchant_id" in a) || a.merchant_id===mid));
+      m.cashAlert=scopedCashAlerts.length?{
+        code:safeText(scopedCashAlerts[0].alert_type || scopedCashAlerts[0].code || "OPERATIONAL_ALERT"),
+        businessDate:safeText(scopedCashAlerts[0].business_date || scopedCashAlerts[0].as_of_date),
+        varianceVnd:scopedCashAlerts[0].difference_vnd ?? scopedCashAlerts[0].variance_vnd ?? null,
+        message:safeText(scopedCashAlerts[0].message || "Internal operational review only; no third-party claim.")
       }:null;
       const channelRows=Array.isArray(d.channels)?d.channels:[];
       const channelTotal=channelRows.reduce((sum,c)=>sum+Math.abs(Number(c.open_exposure_vnd ?? c.net_exposure_vnd ?? 0)),0);
@@ -2239,7 +2316,7 @@
             : "Dữ kiện có thẩm quyền do Backend cung cấp. Chạy validated investigation để xem giải thích đã kiểm tra.",
             citedRecords:(payload.investigation && payload.investigation.order_id===o.order_id && Array.isArray(payload.investigation.evidence_refs)
               ? payload.investigation.evidence_refs.map(ref=>ev.find(e=>e.evidence_ref===ref)).filter(Boolean)
-              : ev).map(e=>({id:e.evidence_ref,source:e.source_table,date:(e.source_values && (e.source_values.updated_at || e.source_values.posted_at || e.source_values.booking_date)) || "Nguồn Backend",amount:"Đã xác minh"})),
+              : ev).filter(e=>e.source_found===true).map(e=>({id:e.evidence_ref,source:e.source_table,date:(e.source_values && (e.source_values.updated_at || e.source_values.posted_at || e.source_values.booking_date)) || "Nguồn Backend",amount:"Đã xác minh"})),
             draftTitle:"Draft status",draftBody:"No external action has been executed. Any proposal must be created and approved through the backend governance workflow."},
           evidenceRows, rootCauseCode:o.root_cause_code ?? null,
           expectedNetVnd:o.expected_net_vnd ?? null, differenceVnd:o.difference_vnd ?? null,
@@ -2265,7 +2342,7 @@
           missingInputs:Array.isArray(c.missing_inputs)?c.missing_inputs:[],eligibleForRanking:c.eligible_for_ranking===true,
           eligibleForRecommendation:c.eligible_for_recommendation===true,rank:c.rank??null,recommendation:c.recommendation||"KEEP"};
       });
-      state.merchants[mid]=m;
+      state.merchants={[mid]:m};
       state.activeMerchantId=mid;
       state.liveMode=payload.mode === "api";
       state.authenticatedActor=state.liveMode?{userId:payload.actor_user_id||null,displayName:payload.actor_display_name||null}:null;
@@ -2273,16 +2350,21 @@
         const r=String(payload.role).toUpperCase();
         state.activeRole=(r==="OWNER"?"OWNER":r==="RM"||r==="VPBANK_RM"?"VPBANK_RM":"ACCOUNTANT");
       }
-      if (selected) state.selectedOrderId=selected.order_id;
+      state.selectedOrderId=selected ? selected.order_id : null;
+      if (!selected && state.activeView === 'detail') state.activeView = 'queue';
       if (typeof renderApp==="function") renderApp();
+      return true;
     } catch (err) {
-      console.error("Live PO binding failed closed",err);
+      console.error("Live PO binding failed closed");
+      clearTenantContext("Live API snapshot could not be validated. Financial data is hidden.");
+      return false;
     }
   }
 
   function renderVerifiedBackendPanel(payload) {
     const main = document.getElementById("main-content");
     if (!main || !payload) return;
+    if (payload.mode === "api" && !validateLiveSnapshot(payload, config.merchant_id)) return;
     let panel = document.getElementById("niche-verified-backend-panel");
     if (!panel) {
       panel = document.createElement("section");
@@ -2349,7 +2431,7 @@
       addText("Difference (VND)", o.difference_vnd);
       addText("Expected net (VND)", o.expected_net_vnd);
       addText("Expected payout date", o.expected_payout_date);
-      const evidenceRecords=Array.isArray(payload.evidence)?payload.evidence:[];
+      const evidenceRecords=Array.isArray(payload.evidence)?payload.evidence.filter(e=>payload.mode!=="api" || (e.merchant_id===payload.merchant_id && e.order_id===o.order_id)):[];
       addText("Evidence records", evidenceRecords.length);
       addText("Distinct source tables", new Set(evidenceRecords.map(e=>e.source_table).filter(Boolean)).size);
       evidenceRecords.forEach((e, i) => {
@@ -2372,45 +2454,48 @@
     const args = event.data.args;
     if (!args || typeof args !== "object" || Array.isArray(args)) return;
     if (args.bridge_config && typeof args.bridge_config === "object" && !Array.isArray(args.bridge_config)) {
-      config = Object.assign(config, args.bridge_config);
-      if (lastContextVersion !== Number(config.context_version || 0)) {
-        state.merchants={}; state.selectedOrderId=null; state.queueSearch=""; state.queueChannelFilter="ALL";
-        lastContextVersion=Number(config.context_version || 0);
+      const next = args.bridge_config;
+      const cv = next.context_version;
+      if (!Number.isSafeInteger(cv) || cv < 0 || (lastContextVersion !== null && cv < lastContextVersion)) return;
+      const changed = lastContextVersion !== cv || config.merchant_id !== next.merchant_id ||
+        config.mode !== next.mode || config.actor_user_id !== next.actor_user_id || config.role !== next.role;
+      config = Object.assign({mode:null,merchant_id:null,ui_payload:null,role:null,actor_user_id:null}, next);
+      lastContextVersion = cv;
+      if (changed) {
+        verifiedLivePayload = null;
+        draftContext = null;
+        clearTenantContext("Merchant context changed. Previous tenant data and draft state were cleared.");
       }
+      state.liveMode = config.mode === "api";
       if (config.mode === "mock") {
-        state.liveMode=false;
-        state.merchants=createInitialMerchants();
-        if (config.merchant_id && state.merchants[config.merchant_id]) state.activeMerchantId = config.merchant_id;
-        if (typeof renderApp==="function") renderApp();
-      }
-      if (config.ui_payload) {
-        if (config.mode === "api" && (config.role === "RM" || config.role === "VPBANK_RM") && !config.merchant_id) {
-          const main=document.getElementById("main-content");
-          if (main) {
-            main.replaceChildren();
-            const rmNotice=document.createElement("section");
-            rmNotice.style.cssText="max-width:900px;margin:48px auto;padding:28px;border:1px solid #cbd5e1;border-radius:14px;background:#fff;color:#0f172a";
-            rmNotice.innerHTML="<h2 style='font-weight:700;font-size:18px;margin-bottom:8px'>RM Read-only Diagnostics</h2><p style='font-size:13px;color:#475569'>This session has no merchant membership and cannot access ordinary merchant order, proposal or governance views. Use the Backend-authorized diagnostics controls in the Streamlit sidebar.</p>";
-            main.appendChild(rmNotice);
-          }
-        } else if (config.mode === "api" && (!config.merchant_id || !config.ui_payload.dashboard)) {
-          const main=document.getElementById("main-content");
-          if (main) {
-            main.replaceChildren();
-            const notice=document.createElement("section");
-            notice.style.cssText="max-width:900px;margin:48px auto;padding:28px;border:1px solid #fecaca;border-radius:14px;background:#fff;color:#0f172a";
-            notice.textContent=!config.merchant_id
-              ? "Live API is not authenticated. Prototype financial values are hidden until the Backend session and merchant scope are verified."
-              : "Live session is authenticated, but the merchant Read snapshot is unavailable. Prototype financial values are hidden; refresh or inspect the Backend error in Streamlit.";
-            main.appendChild(notice);
-          }
-        } else {
-          if (config.mode === "api") applyLiveState(Object.assign({},config.ui_payload,{role:config.role,actor_user_id:config.actor_user_id,actor_display_name:config.actor_display_name,merchant_name:config.merchant_name}));
-          renderVerifiedBackendPanel(config.ui_payload);
-        }
+        verifiedLivePayload = null;
+        state.merchants = createInitialMerchants();
+        state.activeMerchantId = state.merchants[config.merchant_id] ? config.merchant_id : 'MCH-018';
+        state.authenticatedActor = null;
+        state.activeRole = config.role || 'ACCOUNTANT';
+        renderApp();
+        if (config.ui_payload?.mode === "mock") renderVerifiedBackendPanel(config.ui_payload);
+      } else if (config.mode === "api" && ["RM","VPBANK_RM"].includes(config.role) && !config.merchant_id) {
+        verifiedLivePayload = null;
+        draftContext = null;
+        clearTenantContext("RM Read-only Diagnostics. Ordinary merchant financial data is unavailable; use Backend-authorized diagnostics in Streamlit.");
+      } else if (config.mode !== "api" || !config.ui_payload || !config.merchant_id ||
+                 config.ui_payload.merchant_id !== config.merchant_id || !validateLiveSnapshot(config.ui_payload, config.merchant_id)) {
+        verifiedLivePayload = null;
+        draftContext = null;
+        config.ui_payload = null;
+        clearTenantContext("Live API snapshot is missing, null, or mismatched. Previous tenant data is cleared; financial data remains hidden until recovery.");
+      } else {
+        const applied = applyLiveState(Object.assign({},config.ui_payload,{role:config.role,actor_user_id:config.actor_user_id,actor_display_name:config.actor_display_name,merchant_name:config.merchant_name}));
+        verifiedLivePayload = applied ? config.ui_payload : null;
+        if (applied) renderVerifiedBackendPanel(verifiedLivePayload);
+        else { config.ui_payload = null; draftContext = null; }
       }
       const merchantSelect = document.getElementById("merchant-select");
-      if (merchantSelect && config.merchant_id) merchantSelect.value = config.merchant_id;
+      if (merchantSelect) {
+        if (config.mode === "api" && !verifiedLivePayload) merchantSelect.selectedIndex = -1;
+        else merchantSelect.value = state.activeMerchantId || "";
+      }
       const roleSelect = document.getElementById("role-select");
       if (roleSelect) {
         if (config.role) roleSelect.value = config.role;
