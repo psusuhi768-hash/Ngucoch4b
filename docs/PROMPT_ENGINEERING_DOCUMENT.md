@@ -4,7 +4,8 @@
 **Branch:** `integration/joint-e0172c8`  
 **Backend baseline:** `e0172c8`  
 **API contract:** v2.1  
-**Document status:** implementation-aligned handover. Live LLM use remains disabled by default. Joint UAT / PO acceptance is pending.
+**Documentation handover:** `f4e20b7` (documentation-only; functional RC unchanged).  
+**Document status:** implementation-aligned handover, refreshed 23 December 2026. Live LLM use remains disabled by default. Joint UAT / PO/BA acceptance is pending.
 
 ## 1. Purpose and responsibility boundary
 
@@ -25,9 +26,9 @@ The application separates three responsibilities:
 3. `_canonical_evidence()` accepts only dictionary records where `source_found is True`, `merchant_id` and `order_id` exactly match the selected order, and `evidence_ref == source_table + ":" + record_id`.
 4. Each accepted record is projected through `prepare_llm_payload()`. The same canonical list is used for prompt construction, allowed citation references and UI output.
 5. The nested evidence field is removed from the order object; the order and evidence are serialized as deterministic JSON (`ensure_ascii=False`, sorted keys, stable indentation, NaN rejected).
-6. If there is no canonical evidence, the model is not called; a deterministic `NEEDS_REVIEW` fallback is returned. A valid `IN_TRANSIT / NO_ACTION_WAIT` state is handled deterministically without treating it as a failed investigation.
+6. After canonicalization, a valid `IN_TRANSIT / NO_ACTION_WAIT` returns deterministic wait guidance before the empty-evidence check, even without evidence. For other empty canonical evidence, skip the model and return `investigation_status=NEEDS_REVIEW` without changing the authoritative order status.
 7. If the optional provider path is enabled and authorized, a response must pass strict schema, citation and prose-token validation. Regardless of syntactic success, the final explanation/action is rebuilt from deterministic Backend facts; model-authored prose is discarded.
-8. Any exception or failed validation returns a deterministic fallback. No provider failure is converted into a successful model response.
+8. Provider/prompt/validation exceptions inside the guarded evaluation return a deterministic fallback; malformed top-level arguments or missing required merchant/order IDs are rejected before that evaluation. No provider failure is converted into a successful model response.
 
 ## 3. System prompt
 
@@ -99,13 +100,13 @@ Validation occurs in layers:
 1. **JSON / schema:** parse a JSON object; require every schema field; reject extra properties; validate enums, types, bounded text and collection sizes.
 2. **Identity / evidence citations:** enforce the exact requested order ID and reject any evidence reference not in the canonical allowlist. Duplicate references are rejected.
 3. **Prose token guard:** reject dates, identifiers or numeric tokens absent from the source order/evidence. Negative numeric claims and malformed multi-separator numeric tokens are rejected.
-4. **Engine consistency:** status, root cause, confidence and action must match Backend facts. A model cannot introduce or redirect an action.
+4. **Engine consistency:** model action names must match the deterministic action list; model root cause must be null or match the Backend; confidence is checked against Backend facts. Status and root cause are replaced with Backend values before the final comparison. Model semantics never become authoritative.
 5. **Financial action gate:** the currently supported financial combinations are explicitly constrained in `agent/investigator.py`:
    - `OVERDUE / COD_NOT_REMITTED / CLAIM`
    - `DUPLICATE_CAPTURE / DUPLICATE_CAPTURE / REFUND`
    - `BOOK_MISMATCH / STALE_FEE_SCHEDULE / JOURNAL_CORRECTION`
 
-   Financial recommendations additionally require verified evidence, `insufficient_data is False`, a valid non-negative integer `action_amount_vnd`, `approval_allowed is True`, confidence HIGH or MEDIUM, and a status outside the blocklist (`IN_TRANSIT`, `MATCHED`, `NEEDS_REVIEW`, `OPERATIONAL_ALERT`).
+   Financial recommendations additionally require verified evidence, `insufficient_data is False`, a non-boolean integer `action_amount_vnd` in the range 0 to 10^15 VND, `approval_allowed is True`, confidence HIGH or MEDIUM, and a status outside the blocklist (`IN_TRANSIT`, `MATCHED`, `NEEDS_REVIEW`, `OPERATIONAL_ALERT`).
 
 LOW confidence, insufficient data, unsupported action/status/root-cause combinations, missing evidence and invalid amounts fail closed. The Investigator cannot change `approval_allowed` or Backend proposal capabilities.
 
@@ -113,7 +114,7 @@ LOW confidence, insufficient data, unsupported action/status/root-cause combinat
 
 Fallback is not an error masquerading as an AI result. It is a named, deterministic outcome derived from Backend facts.
 
-- No attributable evidence: return deterministic `NEEDS_REVIEW`, empty evidence references and a missing-information explanation.
+- No attributable evidence (except the valid wait branch): return `investigation_status=NEEDS_REVIEW`, empty evidence references and a missing-information explanation; preserve the canonical Backend order status.
 - Valid `IN_TRANSIT / NO_ACTION_WAIT`: return deterministic wait guidance; no proposal or approval is required.
 - Provider unavailable, LLM disabled, malformed JSON, invalid schema, unsupported citation, new number/date/identifier, conflicting status/action/root cause, or unsafe financial wording: return deterministic fallback.
 - For `NO_ACTION_WAIT`, never create a financial proposal.
@@ -138,11 +139,12 @@ The optional provider implementation is in `agent/llm_experiment.py` and `agent/
 | Terms version | `external-ai-v1-2026-12-20` |
 | Required scope | `EXTERNAL_AI_PROCESSING` |
 | Local gates | Live API mode, `ENABLE_LIVE_LLM=true`, `LLM_DATA_PROCESSING_CONSENT=true`, authenticated Owner for the exact merchant/order |
+| Backend feature gate | `NICHE_EXTERNAL_AI_CONSENT_ENABLED=true` required for the candidate grant/authorization flow; default false |
 | Backend preflight | Fresh authorization for the exact merchant and order immediately before the provider request |
 
 The provider boundary checks merchant/order identity, exact purpose, terms, provider, model, endpoint, exact data scope, non-empty consent and authorization IDs, and a timezone-aware future expiry. Redirects are blocked. A missing or mismatched authorization is denied before provider invocation.
 
-A provider API key is not consent and is not authorization. Do not set the local switches to true for a demo unless the PO/security approval and the exact Backend External AI Consent path are in force. The Windows launcher explicitly sets the LLM and local processing-consent switches to false.
+A provider API key is not consent and is not authorization. Do not set the local switches to true for a demo unless the PO/security approval and the exact Backend External AI Consent path are in force. The Windows launcher explicitly sets all three switches to false. External provider processing is not authorized for real data merely because configuration and consent checks exist.
 
 ## 9. Demo scenario reference
 
@@ -172,7 +174,8 @@ The evidence counts are from the v2.1 handover captures and total 29. At runtime
 - Live LLM connectivity and generated-text product behavior are **not** claimed as accepted. The launcher disables the live provider path by default.
 - Dev1's reported 653/653 full regression result belongs to checkpoint `d675eab`, not a new full-suite run at `f7d054d`.
 - Dev1 reported Live API smoke and Browser E2E evidence as described in the root README; those reports are attributable to Dev1.
-- Final Joint UAT, final merchant-isolation/browser verification and PO/BA acceptance remain pending until the team records actual RC test evidence.
+- Dev2 reports 11/11 JS context runtime groups PASS, Windows SETUP/START/LOGIN/STOP PASS, successful Live API switching MCH-018 to MCH-011 without cross-tenant data, and ORD-00373 display check on functional RC `f7d054d`. These are reported local checks, not a fresh full regression or a complete Joint UAT.
+- Final Joint UAT, remaining governance/consent/export scenarios and PO/BA acceptance remain pending until the team records actual RC evidence.
 
 ## 11. Source of truth
 
