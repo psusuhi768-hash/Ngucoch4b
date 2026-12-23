@@ -2493,8 +2493,28 @@
       }
       const merchantSelect = document.getElementById("merchant-select");
       if (merchantSelect) {
-        if (config.mode === "api" && !verifiedLivePayload) merchantSelect.selectedIndex = -1;
-        else merchantSelect.value = state.activeMerchantId || "";
+        // Live labels come only from the verified active grant, never the mock fixture.
+        // Switch authorized live merchants in the host's Integration Controls.
+        merchantSelect.replaceChildren();
+        const appendMerchantOption = (id, name) => {
+          const option = document.createElement("option");
+          option.value = id;
+          option.textContent = name && name !== id ? id + " \u2014 " + name : id;
+          merchantSelect.appendChild(option);
+        };
+        if (config.mode === "mock") {
+          Object.values(state.merchants).forEach(m => appendMerchantOption(m.id, m.name));
+          merchantSelect.disabled = false;
+          merchantSelect.title = "Select a mock merchant.";
+        } else {
+          if (verifiedLivePayload && state.activeMerchantId === config.merchant_id) {
+            appendMerchantOption(config.merchant_id, config.merchant_name);
+          }
+          merchantSelect.disabled = true;
+          merchantSelect.title = "Select authorized merchants in NICHE Integration Controls.";
+        }
+        merchantSelect.value = state.activeMerchantId || "";
+        if (!state.activeMerchantId) merchantSelect.selectedIndex = -1;
       }
       const roleSelect = document.getElementById("role-select");
       if (roleSelect) {
