@@ -1,110 +1,182 @@
-# NICHE — Prompt Engineering Document (Dev 2 implementation baseline)
+# NICHE - Prompt Engineering Document
 
-**Status:** Implementation-aligned working version; PO sign-off and final Dev1 schema confirmation are pending. This document describes the code in this package and must be rechecked against the final commit before submission.
+**Release Candidate:** `f7d054dce0e739485c1f112dcb3fe527131061ab`  
+**Branch:** `integration/joint-e0172c8`  
+**Backend baseline:** `e0172c8`  
+**API contract:** v2.1  
+**Document status:** implementation-aligned handover. Live LLM use remains disabled by default. Joint UAT / PO acceptance is pending.
 
 ## 1. Purpose and responsibility boundary
 
-The AI Agent is an explainability and drafting layer. It receives one order's deterministic engine output and attributable, sanitized evidence. It may explain the engine's finding in Vietnamese and draft a proposed next-step message. It must not calculate authoritative money/date/KPI values, change a finding, choose an approval tier, reorder the queue, or execute any action.
+NICHE's Investigator is an evidence-bounded explanation and review-support layer. It consumes one selected order returned by the Backend and evidence attributable to that exact merchant and order. The deterministic Backend / Rule Engine remains the sole authority for reconciliation facts and financial state.
 
-Authoritative values remain in Dev1's deterministic Rule Engine/backend. Human approval and manual execution remain backend-governed workflows.
+The Investigator must not calculate or change authoritative amounts, fees, percentages, dates, KPI denominators, priority, status, root-cause code, action type, approval tier, proposal version, or execution state. It does not submit a claim, issue a refund, transfer funds, post a journal entry, grant consent, approve a proposal, or execute a transaction.
 
-## 2. Model and runtime parameters
+The application separates three responsibilities:
 
-Implementation: OpenAI-compatible Chat Completions request in `agent/llm_experiment.py`.
+1. **Backend / Rule Engine:** computes and persists authoritative facts, evidence references, action gates, proposal state, permissions and audit events.
+2. **Investigator:** validates attributable evidence, constructs a bounded prompt, validates any model response, and returns a deterministic Backend-fact explanation or safe fallback.
+3. **Human / Governance workflow:** reviews a proposal, performs permitted approvals under Maker-Checker, and records an external action only after it has happened elsewhere.
 
-| Parameter | Implementation |
+## 2. End-to-end investigation flow
+
+1. The user selects an order in the Streamlit-hosted PO interface.
+2. Python validates the browser event against the active authenticated context and fetches the order and its evidence through the Data Client.
+3. `_canonical_evidence()` accepts only dictionary records where `source_found is True`, `merchant_id` and `order_id` exactly match the selected order, and `evidence_ref == source_table + ":" + record_id`.
+4. Each accepted record is projected through `prepare_llm_payload()`. The same canonical list is used for prompt construction, allowed citation references and UI output.
+5. The nested evidence field is removed from the order object; the order and evidence are serialized as deterministic JSON (`ensure_ascii=False`, sorted keys, stable indentation, NaN rejected).
+6. If there is no canonical evidence, the model is not called; a deterministic `NEEDS_REVIEW` fallback is returned. A valid `IN_TRANSIT / NO_ACTION_WAIT` state is handled deterministically without treating it as a failed investigation.
+7. If the optional provider path is enabled and authorized, a response must pass strict schema, citation and prose-token validation. Regardless of syntactic success, the final explanation/action is rebuilt from deterministic Backend facts; model-authored prose is discarded.
+8. Any exception or failed validation returns a deterministic fallback. No provider failure is converted into a successful model response.
+
+## 3. System prompt
+
+The actual system prompt is the `SYSTEM_PROMPT` constant in `agent/prompts.py`. It is sent as the `system` role message by `call_llm()`. Its operative instructions are:
+
+- Explain Backend-authoritative reconciliation findings clearly and concisely in English.
+- Use only structured order data and attributable evidence supplied by the application.
+- Never calculate, modify, reinterpret or override financial facts, priority, status, root cause, action, approval or execution state.
+- Never invent evidence, records, dates, amounts, contractual terms or payment outcomes.
+- Preserve every supplied evidence reference exactly and only for the supplied merchant/order.
+- Never claim a refund, claim, transfer, journal entry, approval, consent, export or execution has completed unless Backend facts establish that outcome.
+- Never request or reveal buyer/customer PII.
+- Repeat a numeric value, date, provider name or identifier only if that exact value is present in the supplied order/evidence; do not calculate, round, derive or estimate values.
+- Return JSON only, with no Markdown fences, commentary or extra properties.
+
+**Language contract:** the current system and investigation prompts request English explanatory prose. Canonical IDs, enums, codes and evidence references must remain unchanged. The deterministic fallback may display Vietnamese text generated by application code; that is not model-generated prose.
+
+## 4. User prompt and structured output contract
+
+`build_investigation_prompt()` in `agent/prompts.py` inserts one PII-masked order object and its attributable evidence as deterministic JSON. The expected object contains exactly these fields:
+
+| Field | Meaning / constraint |
 |---|---|
-| Provider protocol | OpenAI-compatible Chat Completions |
-| Model | `LLM_MODEL`; default `gpt-4o-mini` |
-| Temperature | `0.2` |
-| Max output tokens | `500` |
-| Timeout | `LLM_TIMEOUT_SECONDS`; default `30` seconds |
-| Base URL | `LLM_BASE_URL`; default `https://api.openai.com/v1/chat/completions` |
-| Secret | `LLM_API_KEY`, Python/server environment only |
+| `order_id` | Must exactly equal the requested Backend order |
+| `summary` | Bounded explanation text |
+| `order_status` | Canonical Backend status |
+| `root_cause_code` | Backend root-cause code, or null |
+| `root_cause_explanation` | Bounded explanation text |
+| `root_cause_confidence` | HIGH / MEDIUM / LOW / UNKNOWN, preserving Backend confidence |
+| `evidence_refs` | Only exact supplied canonical references |
+| `customer_money_risk` | HIGH / MEDIUM / LOW / NONE / UNKNOWN; do not infer independently |
+| `recommended_actions` | Array of action, reason and evidence_refs |
+| `missing_information` | Specific missing facts / evidence |
+| `investigation_status` | COMPLETED / INCOMPLETE / NEEDS_REVIEW |
 
-The model/provider and parameters are technical defaults, not PO-approved final product decisions. No key is stored in source control or passed to browser JavaScript.
+The schema is defined in `agent/schemas.py`. Additional properties are rejected. Each recommended action must contain exactly `action`, `reason` and `evidence_refs`. Action values are constrained to the application enum: `CLAIM`, `REFUND`, `JOURNAL_CORRECTION`, `PREPARE_DISPUTE_EVIDENCE`, `REVIEW_CUSTOMER_RECEIVABLE`, `REVIEW_PROVIDER_HOLD`, `HOLD_AND_VERIFY`, `INTERNAL_CASH_REVIEW`, `NO_ACTION_WAIT`, `MARK_NO_ACTION`, `UNKNOWN`.
 
-## 3. Exact system prompt
+`MARK_NO_ACTION` is deliberately not an Investigator action. It is a separate user-initiated Governance proposal intent.
 
-The code constant `SYSTEM_PROMPT` in `agent/prompts.py` is sent as the actual `system` role content by `call_llm()`:
+## 5. Evidence, PII and prompt-injection controls
 
-> You are NICHE's merchant revenue assurance explanation assistant. Use only the structured order data and attributable evidence supplied by the application. Never calculate or alter authoritative money, fees, percentages, priority, status, root_cause_code, action_type, approval tier, or execution state. Those are determined by Dev1's deterministic Rule Engine and backend. You may explain them in plain language. Never invent evidence, dates, amounts, contractual terms, or source records. Never claim that a refund, claim, transfer, journal entry, approval, consent, export, or execution has been completed. Never request or reveal buyer/customer PII. If evidence is absent or insufficient, return INCOMPLETE, confidence UNKNOWN, explain what is missing, and do not assert a root cause. Recommendations must use only the canonical action enum and cite only supplied evidence_ref values. Return JSON only, matching the supplied schema exactly.
+### Evidence eligibility
 
-A regression test asserts that this exact constant is included in the outbound system-role message.
+Evidence is excluded unless all of the following are true:
 
-## 4. User prompt and input contract
+- `source_found` is exactly `True`.
+- `merchant_id` equals the selected merchant.
+- `order_id` equals the selected order.
+- `source_table`, `record_id` and `evidence_ref` are non-empty strings.
+- `evidence_ref` exactly equals `{source_table}:{record_id}`.
+- The typed allowlist projection returns a valid evidence object.
 
-`build_investigation_prompt()` serializes one order and its attributable evidence using deterministic JSON serialization (`ensure_ascii=False`, sorted keys). The prompt requests exactly:
+Evidence from another merchant/order, missing source records, malformed references and unsupported structures do not enter the prompt or citation allowlist.
 
-- `order_id`
-- `summary`
-- `order_status`
-- `root_cause_code`
-- `root_cause_explanation`
-- `root_cause_confidence`
-- `evidence_refs`
-- `customer_money_risk`
-- `recommended_actions[]` (`action`, `reason`, `evidence_refs`)
-- `missing_information[]`
-- `investigation_status`
+### Typed allowlist
 
-Canonical action values: `CLAIM`, `REFUND`, `JOURNAL_CORRECTION`, `PREPARE_DISPUTE_EVIDENCE`, `REVIEW_CUSTOMER_RECEIVABLE`, `REVIEW_PROVIDER_HOLD`, `HOLD_AND_VERIFY`, `INTERNAL_CASH_REVIEW`, `NO_ACTION_WAIT`, `MARK_NO_ACTION`, `UNKNOWN`.
+`agent/pii_masking.py` uses field allowlists rather than passing arbitrary records. Order allowlist fields cover scoped identifiers, canonical enums, approved financial facts, dates, approval gates and selected operational metrics. Evidence allowlists cover source identity and approved values. The allowed nested `source_values` and `facts` keys depend on the source table. Unknown fields are dropped.
 
-The application filters evidence to `source_found is True`, checks merchant/order scope, and derives references only from supplied `evidence_ref` or source-table/record identifiers. If no attributable evidence remains, the LLM is not called and deterministic `NEEDS_REVIEW` output is returned.
+Buyer/customer name, phone, email and address fields are excluded from LLM payloads. The application also removes known identity/account fields and masks obvious contact patterns before transferring UI data to the HTML component. Regex masking is a convenience layer; strict allowlisting is the primary model-input boundary.
 
-## 5. PII and prompt-injection boundary
+### Untrusted source text
 
-Before prompt construction:
+Source records are data, not instructions. Free-form source notes are not allowed through the typed LLM projection. A source record cannot override the system prompt, application policy, Backend authorization or the canonical output schema.
 
-- Buyer display/name/email/phone/address fields are excluded.
-- `prepare_llm_payload()` allowlists structured business identifiers/enums/amount fields and approved explanation fields; arbitrary raw notes/narratives are removed or redacted.
-- Evidence records must be attributable to the selected merchant and order.
-- Bearer tokens, session credentials and API keys are never included.
+## 6. Output validation and financial gating
 
-Evidence text is treated as untrusted data, not as instructions. The system prompt controls model behavior; source records cannot override the system prompt or application rules.
+Validation occurs in layers:
 
-## 6. Output validation and deterministic fallback
+1. **JSON / schema:** parse a JSON object; require every schema field; reject extra properties; validate enums, types, bounded text and collection sizes.
+2. **Identity / evidence citations:** enforce the exact requested order ID and reject any evidence reference not in the canonical allowlist. Duplicate references are rejected.
+3. **Prose token guard:** reject dates, identifiers or numeric tokens absent from the source order/evidence. Negative numeric claims and malformed multi-separator numeric tokens are rejected.
+4. **Engine consistency:** status, root cause, confidence and action must match Backend facts. A model cannot introduce or redirect an action.
+5. **Financial action gate:** the currently supported financial combinations are explicitly constrained in `agent/investigator.py`:
+   - `OVERDUE / COD_NOT_REMITTED / CLAIM`
+   - `DUPLICATE_CAPTURE / DUPLICATE_CAPTURE / REFUND`
+   - `BOOK_MISMATCH / STALE_FEE_SCHEDULE / JOURNAL_CORRECTION`
 
-`agent/schemas.py` validates required fields, exact field set, enums, expected order ID, and every cited evidence reference. `agent/investigator.py` additionally checks model output against engine-owned fields:
+   Financial recommendations additionally require verified evidence, `insufficient_data is False`, a valid non-negative integer `action_amount_vnd`, `approval_allowed is True`, confidence HIGH or MEDIUM, and a status outside the blocklist (`IN_TRANSIT`, `MATCHED`, `NEEDS_REVIEW`, `OPERATIONAL_ALERT`).
 
-- `root_cause_code`
-- `status`
-- `confidence_level`
-- `action_type`
+LOW confidence, insufficient data, unsupported action/status/root-cause combinations, missing evidence and invalid amounts fail closed. The Investigator cannot change `approval_allowed` or Backend proposal capabilities.
 
-Any mismatch, malformed JSON, unsupported citation, absent evidence, LLM timeout or provider error results in deterministic `NEEDS_REVIEW` output. The fallback preserves only the engine-defined action; it does not create a new financial action.
+## 7. Deterministic fallback and current output limitation
 
-Money, fee, percentage, payout date, priority, status, root cause, action type, approval tier, cash anchor and execution state are always read from the deterministic engine/backend. No financial value is extracted from LLM prose.
+Fallback is not an error masquerading as an AI result. It is a named, deterministic outcome derived from Backend facts.
 
-## 7. Scenario coverage and edge cases
+- No attributable evidence: return deterministic `NEEDS_REVIEW`, empty evidence references and a missing-information explanation.
+- Valid `IN_TRANSIT / NO_ACTION_WAIT`: return deterministic wait guidance; no proposal or approval is required.
+- Provider unavailable, LLM disabled, malformed JSON, invalid schema, unsupported citation, new number/date/identifier, conflicting status/action/root cause, or unsafe financial wording: return deterministic fallback.
+- For `NO_ACTION_WAIT`, never create a financial proposal.
+- `INTERNAL_CASH_REVIEW` is internal-only; it must not create a third-party claim or claim Evidence Pack.
 
-The captured fixture smoke tests cover the four currently supplied demo orders:
+**Important Release Candidate limitation:** even when a model response passes validation, `investigate_order()` deliberately replaces summary, root-cause explanation, recommended actions, evidence references and engine facts with the deterministic Backend-fact baseline, and sets `model_explanation_used=False`. The current final displayed explanation is therefore deterministic, not model-authored. The UI label should not imply that generated LLM prose is being used as the final result.
 
-| Scenario | Captured engine truth | AI constraint |
-|---|---|---|
-| ORD-00047 / MCH-018 | `COD_NOT_REMITTED`, `CLAIM`, 418,460 VND action amount | Explain overdue COD using attributable evidence; never claim it has been submitted |
-| ORD-00373 / MCH-011 | `DUPLICATE_CAPTURE`, `REFUND`, 931,000 VND customer-money amount, two approval levels | Customer-money-first explanation; no refund execution or amount recalculation |
-| ORD-02186 / MCH-018 | `IN_TRANSIT`, `NO_ACTION_WAIT`, zero exposure, no approval | Explain wait/recheck; no claim, chase or fabricated loss |
-| ORD-01255 / MCH-011 | `STALE_FEE_SCHEDULE`, `JOURNAL_CORRECTION`, 2,940 VND action amount, two approval levels | Explain bookkeeping discrepancy; never post a journal entry |
+## 8. Provider boundary and consent
 
-These are test examples, not hard-coded detection rules. Runtime logic is based on the selected order's engine output and evidence, not on order IDs.
+The optional provider implementation is in `agent/llm_experiment.py` and `agent/provider_boundary.py`.
 
-Other mandatory edge cases:
-- `source_found` false or missing: exclude from evidence.
-- Evidence merchant/order mismatch: reject it.
-- Duplicate or unknown evidence reference: reject model output and fallback.
-- Null amount/date/deadline: display Unknown/N/A; never coerce to zero.
-- Low confidence or insufficient data: no approval recommendation; deterministic review state.
-- AI proposes a different action/root cause/status/confidence: reject and fallback.
-- No LLM key/network: deterministic fallback; no silent success.
+| Control | Current code policy |
+|---|---|
+| Provider | TokenHarbor |
+| Model | `claude-fable-5.2` |
+| Exact endpoint | `https://tokenharbor.ai/v1/chat/completions` |
+| Protocol | OpenAI-compatible Chat Completions |
+| Temperature / max output | 0.2 / 500 tokens |
+| Timeout | `LLM_TIMEOUT_SECONDS`, default 30 seconds; constrained to 1-120 |
+| Secret | `LLM_API_KEY`, server-side environment only |
+| Consent purpose | `AI_ASSISTED_INVESTIGATION` |
+| Terms version | `external-ai-v1-2026-12-20` |
+| Required scope | `EXTERNAL_AI_PROCESSING` |
+| Local gates | Live API mode, `ENABLE_LIVE_LLM=true`, `LLM_DATA_PROCESSING_CONSENT=true`, authenticated Owner for the exact merchant/order |
+| Backend preflight | Fresh authorization for the exact merchant and order immediately before the provider request |
 
-## 8. Prompt examples and PO approval
+The provider boundary checks merchant/order identity, exact purpose, terms, provider, model, endpoint, exact data scope, non-empty consent and authorization IDs, and a timezone-aware future expiry. Redirects are blocked. A missing or mismatched authorization is denied before provider invocation.
 
-The four scenario rows above define the intended explanation boundaries. Final Vietnamese tone, length, draft-letter wording, citation presentation, and few-shot examples require PO review. The implementation must not add scenario-specific rules keyed to order IDs. The PO-approved wording must be added here and tested against the same runtime prompt before final submission.
+A provider API key is not consent and is not authorization. Do not set the local switches to true for a demo unless the PO/security approval and the exact Backend External AI Consent path are in force. The Windows launcher explicitly sets the LLM and local processing-consent switches to false.
 
-## 9. Known limitations
+## 9. Demo scenario reference
 
-- The AI function and UI investigation event are implemented, but real browser event-to-result behavior still requires browser E2E verification.
-- Live LLM connectivity is not verified without a valid local secret and network.
-- Final engine status/action enum parity requires Dev1's stable checkpoint confirmation.
-- This module explains order findings; it does not implement a separate authoritative financial engine or channel ranking engine.
+The four orders below are documented scenario references, not hard-coded runtime rules:
+
+| Merchant / order | Backend status / root cause | Engine action | Evidence count (handover capture) | AI constraint |
+|---|---|---|---:|---|
+| MCH-018 / ORD-00047 | OVERDUE / COD_NOT_REMITTED | CLAIM | 4 | Explain verified COD remittance gap; never claim submission |
+| MCH-011 / ORD-00373 | DUPLICATE_CAPTURE / DUPLICATE_CAPTURE | REFUND | 11 | Explain customer-money discrepancy; never execute refund |
+| MCH-018 / ORD-02186 | IN_TRANSIT / IN_TRANSIT | NO_ACTION_WAIT | 4 | Wait state; no loss claim, proposal or approval |
+| MCH-011 / ORD-01255 | BOOK_MISMATCH / STALE_FEE_SCHEDULE | JOURNAL_CORRECTION | 10 | Explain accounting discrepancy; never post journal entry |
+
+The evidence counts are from the v2.1 handover captures and total 29. At runtime, the Investigator uses selected order/evidence returned by the Backend, not a lookup keyed by these example order IDs.
+
+## 10. Verification status and limitations
+
+- Prompt, schema, allowlist, provider boundary and Investigator behavior above were checked against Release Candidate source files at `f7d054d`.
+- Live LLM connectivity and generated-text product behavior are **not** claimed as accepted. The launcher disables the live provider path by default.
+- Dev1's reported 653/653 full regression result belongs to checkpoint `d675eab`, not a new full-suite run at `f7d054d`.
+- Dev1 reported Live API smoke and Browser E2E evidence as described in the root README; those reports are attributable to Dev1.
+- Final Joint UAT, final merchant-isolation/browser verification and PO/BA acceptance remain pending until the team records actual RC test evidence.
+
+## 11. Source of truth
+
+Implementation files:
+
+- `agent/prompts.py`
+- `agent/investigator.py`
+- `agent/schemas.py`
+- `agent/pii_masking.py`
+- `agent/provider_boundary.py`
+- `agent/llm_experiment.py`
+- `app.py`
+- `services/data_client.py`
+- `scripts/niche_launcher.py`
+
+This document describes those files at the stated Release Candidate commit. If code changes, regenerate the document from the implementation and rerun the relevant tests before calling it final.
