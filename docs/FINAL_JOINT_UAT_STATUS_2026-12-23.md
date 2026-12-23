@@ -8,7 +8,9 @@
 
 **Prior functional RC:** `f7d054dce0e739485c1f112dcb3fe527131061ab`
 
-**Previous documentation checkpoint:** `234c2052289bbcd2e0427326eeb6b2168f325276`
+**Test-suite cleanup checkpoint:** `e40e9522258566a046477f37d66ecd35820c1688` (test-only; release application unchanged)
+
+**Previous documentation checkpoint:** `7ad88a1d5583c5536147b1c49d16db564dc6c682` (earlier `234c2052289bbcd2e0427326eeb6b2168f325276`)
 
 **Backend baseline:** `e0172c8`
 
@@ -18,13 +20,18 @@
 
 Joint local testing on Windows exposed a clipped detail view for ORD-01255: governance buttons below the evidence list could not be reached. The fix constrains iframe content height and enables internal scrolling. The GitHub comparison from 234c205 to e4535fe confirms 17 additions in frontend/index.html only. Backend, Rule Engine, Database Schema and API Contract were not changed by this fix. The manual Live governance session used the CSS-fixed working tree subsequently committed as e4535fe.
 
+The subsequent GitHub comparison from 7ad88a1 to e40e952 confirms one deletion only: the obsolete 65-line test/test_llm_experiment.py. The maintained tests/test_llm_experiment.py already covers all three legacy scenarios and additional provider controls. No application code changed.
+
 Dev1 (Hạnh Nguyên) supplied screenshots, exported artifacts and terminal logs. Dev2 supplied a local Windows report and Browser E2E/pytest logs. This document records observed and reported evidence, not independent execution by the document author. Joint witnesses and sign-off are not yet recorded.
 
 ## 2. Automated verification
 
 | Verification | Result | Scope |
 |---|---|---|
-| Full regression | 653/653 PASS | Dev1 at d675eab; not a fresh run at final RC |
+| Full regression | 653/653 PASS | Dev1 Windows at 7ad88a1 (functional RC e4535fe), 695.28s (11:35); run before test-only cleanup |
+| Legacy experiment test | 1 PASS, 2 FAIL | Obsolete urlopen monkeypatch; incompatible with hardened build_opener transport; superseded duplicate removed at e40e952 |
+| Default root pytest collection | 653 collected, no errors | After legacy deletion; prior collection conflict resolved |
+| Maintained LLM experiment tests | 8/8 PASS, 0.05s | After legacy deletion; included in canonical 653; transport mocked, no live external provider |
 | Backend Alpha / Live API smoke | PASS | Reported; four demo orders and 401/cross-merchant 403/RM 403 |
 | Governance/consistency/lifecycle/L2/consent/exports | 48/48 PASS | Dev2 at f7d054d; Python 3.13.17, 122.03s; test database |
 | JS Context Runtime | 11/11 groups PASS | Dev1 after CSS fix |
@@ -56,6 +63,12 @@ Tester: Dev1; local synthetic demo identities; 23 Dec 2026. Witness: not recorde
 | UAT-14 | RM / MCH-011 after grant | VERIFIED_REVENUE aggregate, 59 orders, 46 matched, 85.19%, financing_eligible false | PASS |
 | UAT-15 | USR-005 withdraws | WITHDRAWN, unchecked opt-in | PASS |
 | UAT-16 | RM after withdrawal | HTTP 403 CONSENT_REQUIRED; no diagnostics displayed | PASS |
+| UAT-17 | ORD-00373 / USR-004 | DUPLICATE_CAPTURE, REFUND 931,000 VND; signed exposure -922,807; 11 evidence records/7 source tables; impacts_books true; create and submit v1 | PASS |
+| UAT-18 | ORD-00373 / USR-005 | Return for Revision with canonical reason Evidence needs verification; Backend accepted; Proposed v2 | PASS |
+| UAT-19 | ORD-00373 / USR-004 | Save Revision -> Proposed v3; resubmit -> Pending L1 v3; no financial execution | PASS |
+| UAT-20 | Audit revision sequence | PROPOSAL_CREATED and PROPOSAL_SUBMITTED v1 (USR-004); PROPOSAL_RETURNED v2 (USR-005); PROPOSAL_REVISED and PROPOSAL_SUBMITTED v3 (USR-004) | PASS |
+| UAT-21 | Audit persistence / exports / consent / RM | 17 existing MCH-011 records after restart; EXPORT_EVIDENCE_PACK and EXPORT_ORDERS (USR-006), CONSENT_GRANTED and CONSENT_WITHDRAWN (USR-005), RM_DATA_ACCESSED (USR-RM-001) observed | PASS |
+| UAT-22 | ORD-02186 / USR-001 | IN_TRANSIT, NO_ACTION_WAIT; expected net 120,990 VND; exposure 0; difference and action amount N/A; 4 verified records/4 tables; approval/export controls disabled; no proposal | PASS |
 
 ### Export evidence verification
 
@@ -67,11 +80,11 @@ Tester: Dev1; local synthetic demo identities; 23 Dec 2026. Witness: not recorde
 
 | Item | Status |
 |---|---|
-| ORD-00373 / ORD-02186 | Prior smoke counts 11/4; Dev2 reports ORD-00373 DUPLICATE_CAPTURE, VNPAY, signed exposure -922,807 VND and L1+L2 display; final-session manual NO_ACTION_WAIT and both case walkthroughs not recorded |
-| Source evidence counts | Smoke 4/11/4/10 = 29 reported; Dev1 directly observed 4 and 10 in this session |
-| Stale expected_version / revision | Automated logic coverage reported; live version-conflict/revision not exercised (v1 retained) |
+| ORD-00373 / ORD-02186 | Both directly checked in final manual session; ORD-00373 REFUND and revision; ORD-02186 NO_ACTION_WAIT with validated explanation |
+| Source evidence counts | 4/11/4/10 = 29 directly observed on Live UI across the four sample orders |
+| Stale expected_version / revision | Live revision v1 -> v2 -> v3 and resubmit verified; stale expected_version rejection and revision after L2 still not manually exercised; automated coverage available |
 | Manual-created author independence | Automated coverage reported; live system-generated proposal scenario differs. L1 may be Accountant or Owner per Backend eligibility; L2 independently identified Owner |
-| Export and consent audit events | Proposal events directly observed; separate export/RM/consent event rows and audit refresh still to be recorded; test suite covers audit behavior |
+| Export and consent audit events | Directly observed all listed export, RM read, consent and proposal lifecycle events; persistence after restart observed |
 | Consent terms before first opt-in | Terms version displayed N/A for NOT_RECORDED, then correctly stored v1.0-2026-12; PO/BA review needed; test expiry was not a PO-approved production policy |
 | CHANNEL_DIAGNOSTICS read after grant | Scope granted, but manual read not exercised; automated coverage reported |
 | Real in-flight stale events | Synthetic bridge coverage PASS; not equivalent to all possible live races |
@@ -82,7 +95,7 @@ Tester: Dev1; local synthetic demo identities; 23 Dec 2026. Witness: not recorde
 
 ## 5. Release decision and signatures
 
-The observed main live technical journeys passed and the CSS clipping defect was fixed and regression-tested. No claim of complete Joint UAT or fresh full regression at e4535fe. Before sign-off, PO/BA/PM must review open evidence items and explicitly accept remaining limitations or request additional verification; Dev1 and Dev2 confirm their evidence and witness records.
+The observed main live technical journeys passed and the CSS clipping defect was fixed and regression-tested. Fresh canonical regression completed on functional RC e4535fe (HEAD 7ad88a1); test-only cleanup verified by collection and targeted tests. No claim of complete Joint UAT or a full re-run after test-only cleanup. Before sign-off, PO/BA/PM must review open evidence items and explicitly accept remaining limitations or request additional verification; Dev1 and Dev2 confirm their evidence and witness records.
 
 | Role | Acceptance |
 |---|---|
@@ -92,4 +105,4 @@ The observed main live technical journeys passed and the CSS clipping defect was
 | BA | Pending |
 | PM | Pending |
 
-Keep demo data and backups local. Do not commit session tokens, secrets, database, raw exports or raw buyer PII. The release code remains frozen except for approved defect corrections; the updated handover files are documentation only.
+Keep demo data and backups local. Do not commit session tokens, secrets, database, raw exports or raw buyer PII. The release code remains frozen except for approved defect corrections; the latest handover update is documentation only. Keep the Windows regression and legacy-failure logs, screenshots and stakeholder witness details in the private UAT evidence folder. Neither raw dataset nor session tokens belong in the release ZIP.

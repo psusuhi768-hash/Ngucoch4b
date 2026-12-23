@@ -8,7 +8,9 @@
 
 **API contract:** v2.1 (`docs/api_contract.md`; the health endpoint reports contract version `2.0`)
 
-**Previous documentation checkpoint:** `234c2052289bbcd2e0427326eeb6b2168f325276` (documentation-only).
+**Test-suite cleanup checkpoint:** `e40e9522258566a046477f37d66ecd35820c1688` (legacy duplicate test removed; application code unchanged).
+
+**Previous documentation checkpoint:** `7ad88a1d5583c5536147b1c49d16db564dc6c682` (UAT documentation only). Earlier: `234c2052289bbcd2e0427326eeb6b2168f325276` (documentation-only).
 
 **Release state:** Release Candidate. Technical UAT evidence recorded 23 December 2026; final Joint UAT sign-off and PO/BA/PM acceptance remain pending.
 
@@ -143,22 +145,26 @@ The manual Streamlit command starts the UI only. For the combined local demo, pr
 
 ## 8. Test and acceptance evidence
 
-Results below are attributable to Dev1/Dev2 local Windows runs, observed screenshots, supplied exports and reported logs. They are not one full regression at the latest RC.
+Results below are attributable to Dev1/Dev2 local Windows runs, observed screenshots, supplied exports and reported logs. Full regression was rerun at the functional RC before the test-only cleanup; subsequent root collection and the canonical LLM suite were verified after removing the obsolete duplicate.
 
 | Check | Result | Evidence boundary |
 |---|---|---|
-| Full regression | 653/653 PASS at `d675eab` | Historical checkpoint only |
+| Full regression | 653/653 PASS at `7ad88a1` (functional RC `e4535fe`) | Windows, 695.28s; earlier `d675eab` result retained as history |
+| Test discovery / legacy cleanup | 653 collected; 8/8 canonical LLM tests PASS after deletion | Old `test/test_llm_experiment.py` had 1 pass/2 fail against obsolete transport; replaced by tests in `tests/`; no application code change |
 | Backend Alpha / Live API smoke | PASS | Dev1/Dev2 reported before CSS-only fix |
 | Governance, lifecycle, consent, RM and exports pytest | 48/48 PASS at `f7d054d` | Dev2 log: 122.03s; TestClient/test database |
 | JS context runtime and targeted frontend pytest | 11/11 groups and 12/12 PASS with final CSS change | Dev1 local terminal evidence |
 | Browser E2E | Both MCH-018 and MCH-011 PASS with final CSS change | Authenticated read-only navigation; five synthetic bridge scenarios, not writes |
 | Windows launcher | SETUP, START, DEMO_LOGIN, STOP PASS | Dev2 local Windows report; Python-free fresh install not established |
 | Manual Live workflow | ORD-01255 created, submitted, approved L1 by USR-005; same actor blocked L2; approved L2 by USR-006 | Dev1 screenshots and exported approved proposal v1; no external execution |
+| Four Live sample orders | CLAIM / REFUND / NO_ACTION_WAIT / JOURNAL_CORRECTION; 29 evidence records (4/11/4/10) | Manual Dev1 UI evidence |
+| Proposal revision | ORD-00373: v1 submitted, returned v2, revised v3, resubmitted v3 | Live audit confirmed; stale version conflict not manually exercised |
 | Consent / RM | Denied before grant; grant; read VERIFIED_REVENUE; withdraw; HTTP 403 CONSENT_REQUIRED | Dev1 local Live screenshots, MCH-011 |
 | Exports | Evidence Pack JSON and Orders CSV downloaded and checked | 10 scoped evidence records; 59 unique scoped CSV orders; UTF-8 BOM |
+| Audit trail | Create, submit, L1/L2, exports, consent grant/RM read/withdraw, return and revise recorded | Actor, target and version visible; records persisted after restart |
 | Joint UAT | **TECHNICAL EVIDENCE RECORDED / NOT SIGNED OFF** | PO/BA/PM acceptance and remaining evidence checks pending |
 
-The final code change adds 17 CSS lines in `frontend/index.html` to make long detail views scrollable. No Backend, API contract or database schema changes. Dev1 manually verified restored access to Governance Actions and reran frontend tests and both Browser E2E sessions. Prior test counts retain their original checkpoint. See `docs/FINAL_JOINT_UAT_STATUS_2026-12-23.md` for individual scenarios, limitations and open acceptance items. Historical scenario runbook `scripts/ALPHA_UAT_RUNBOOK.md` is a reference only.
+The final code change adds 17 CSS lines in `frontend/index.html` to make long detail views scrollable. No Backend, API contract or database schema changes. Dev1 manually verified restored access to Governance Actions and reran frontend tests and both Browser E2E sessions. The later test-only cleanup removed a superseded duplicate whose two failures were caused by the obsolete urlopen mock. The maintained LLM suite uses a mocked build_opener transport and Backend authorization. Root collection and the eight canonical LLM tests pass after cleanup; the full 653-test run preceded cleanup. See `docs/FINAL_JOINT_UAT_STATUS_2026-12-23.md` for individual scenarios, limitations and open acceptance items. Historical scenario runbook `scripts/ALPHA_UAT_RUNBOOK.md` is a reference only.
 
 ## 9. Safety and known limitations
 
@@ -190,6 +196,7 @@ The final code change adds 17 CSS lines in `frontend/index.html` to make long de
 
 - Branch: `integration/joint-e0172c8`
 - Release Candidate: `e4535fea1ac29c01971818490fc390d8ff480361`
+- Test-suite cleanup checkpoint: `e40e9522258566a046477f37d66ecd35820c1688`
 - Prior functional baseline: `f7d054dce0e739485c1f112dcb3fe527131061ab`
 - Backend baseline: `e0172c8`
 - API specification: `docs/api_contract.md`

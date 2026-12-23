@@ -5,7 +5,8 @@
 **Branch:** `integration/joint-e0172c8`
 **Backend baseline:** `e0172c8`
 **API contract:** v2.1
-**Previous documentation checkpoint:** `234c205` (documentation-only).
+**Test-suite cleanup checkpoint:** `e40e9522258566a046477f37d66ecd35820c1688` (test-only).
+**Previous documentation checkpoint:** `7ad88a1` (documentation-only; prior `234c205`).
 
 **Document status:** implementation-aligned handover, refreshed 23 December 2026. Live LLM use remains disabled by default. Joint UAT / PO/BA acceptance is pending.
 
@@ -153,32 +154,33 @@ A provider API key is not consent and is not authorization. Do not set the local
 The four orders below are documented scenario references, not hard-coded runtime rules:
 
 **MCH-018 / ORD-00047**
-Backend: `OVERDUE / COD_NOT_REMITTED` | Engine action: `CLAIM` | Handover evidence count: 4.
+Backend: `OVERDUE / COD_NOT_REMITTED` | Engine action: `CLAIM` | Live UI evidence count: 4.
 Constraint: explain the verified COD remittance gap; never claim submission.
 
 **MCH-011 / ORD-00373**
-Backend: `DUPLICATE_CAPTURE / DUPLICATE_CAPTURE` | Engine action: `REFUND` | Handover evidence count: 11.
+Backend: `DUPLICATE_CAPTURE / DUPLICATE_CAPTURE` | Engine action: `REFUND` | Live UI evidence count: 11.
 Constraint: explain the customer-money discrepancy; never execute a refund.
 
 **MCH-018 / ORD-02186**
-Backend: `IN_TRANSIT / IN_TRANSIT` | Engine action: `NO_ACTION_WAIT` | Handover evidence count: 4.
+Backend: `IN_TRANSIT / IN_TRANSIT` | Engine action: `NO_ACTION_WAIT` | Live UI evidence count: 4.
 Constraint: preserve the wait state; no loss claim, proposal or approval.
 
 **MCH-011 / ORD-01255**
-Backend: `BOOK_MISMATCH / STALE_FEE_SCHEDULE` | Engine action: `JOURNAL_CORRECTION` | Handover evidence count: 10.
+Backend: `BOOK_MISMATCH / STALE_FEE_SCHEDULE` | Engine action: `JOURNAL_CORRECTION` | Live UI evidence count: 10.
 Constraint: explain the accounting discrepancy; never post a journal entry.
 
-The evidence counts are from the v2.1 handover captures and total 29. At runtime, the Investigator uses selected order/evidence returned by the Backend, not a lookup keyed by these example order IDs.
+The evidence counts were directly observed on the final Live UI walkthrough and total 29. At runtime, the Investigator uses selected order/evidence returned by the Backend, not a lookup keyed by these example order IDs.
 
 ## 10. Verification status and limitations
 
 - Prompt, schema, allowlist, provider boundary and Investigator behavior were checked against source at `f7d054d`. The RC advances to `e4535fe` with a CSS-only long-detail scrolling fix; the AI and Backend implementation are unchanged.
 - Live LLM connectivity and generated-text behavior are not claimed as accepted. The launcher disables the live provider path by default.
-- Dev1's 653/653 full regression belongs to `d675eab`. Dev2 reports 48/48 Governance/Consent/RM/Exports tests at `f7d054d`; these are logic tests, not browser writes.
+- Dev1 reran the canonical 653-test suite at `7ad88a1` (functional RC `e4535fe`): 653 passed in 695.28s on Windows. Earlier `d675eab` is historical. Dev2 reports 48/48 Governance/Consent/RM/Exports tests at `f7d054d`; these are logic tests, not browser writes.
+- An obsolete duplicate `test/test_llm_experiment.py` produced 1 pass and 2 failures because it mocked urlopen, which the hardened provider no longer exposes. It was superseded by the maintained `tests/test_llm_experiment.py` and removed at `e40e952`. Root collection then found 653 tests; all eight maintained LLM tests passed separately using mocked transport/authorization controls. No application or security code changed.
 - After the CSS fix Dev1 reported 11/11 JS context runtime groups, 12/12 targeted frontend tests, and both Live Browser E2E sessions PASS. Synthetic bridge scenarios are distinct from actual authenticated Live reads.
 - Dev1 manually observed deterministic explanations on ORD-00047 and ORD-01255, with 4 and 10 evidence records respectively. ORD-01255 passed the Live create/submit/L1/L2 path, with USR-005 blocked from repeating L2 and USR-006 providing independent L2; evidence export confirmed APPROVED, version 1, and amount 2,940 VND. No journal entry was executed.
 - Consent grant/read/withdraw and denied-after-withdrawal were demonstrated with a local RM session. This is merchant revenue-diagnostics consent, not external AI processing consent.
-- The four scenario reference counts remain handover evidence; ORD-00373 and ORD-02186 have not both been manually re-exercised by Dev1 in this final session.
+- Dev1 also verified ORD-00373 (REFUND 931,000 VND, 11 evidence records; revision v1 -> v2 -> v3 and resubmit) and ORD-02186 (NO_ACTION_WAIT, expected net 120,990 VND, exposure 0, 4 evidence records, approval/export disabled). Audit events for revision, exports and consent/RM were observed. No external financial action occurred.
 - Final Joint UAT sign-off, PO/BA/PM acceptance and the remaining evidence checks in the UAT status report are pending.
 
 ## 11. Source of truth
