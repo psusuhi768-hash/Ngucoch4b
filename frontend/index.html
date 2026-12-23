@@ -881,7 +881,7 @@
     // 5. SCREEN 2: ACTION QUEUE
     // =========================================================================
     function renderPriorityBadge(priority) {
-      const priorityRank = ({P1:1,HIGH:1,P2:2,MEDIUM:2,P3:3,LOW:3,P4:4,NONE:4})[String(priority ? '').toUpperCase()] || (Number.isInteger(priority) ? priority : 4);
+      const priorityRank = ({P1:1,HIGH:1,P2:2,MEDIUM:2,P3:3,LOW:3,P4:4,NONE:4})[String(priority ?? '').toUpperCase()] || (Number.isInteger(priority) ? priority : 4);
       const p = PRIORITY_META[priorityRank] || PRIORITY_META[4];
       const label = priority == null ? 'Not assigned' : (typeof priority === 'string' && !/^P[1-4]$/i.test(priority) && !['HIGH','MEDIUM','LOW','NONE'].includes(priority.toUpperCase()) ? priority : p.label);
       return `
@@ -2133,7 +2133,7 @@
   function mapAgeingBuckets(ageingBuckets) {
     if (!ageingBuckets || typeof ageingBuckets !== "object" || Array.isArray(ageingBuckets)) return [];
     const entries = Object.entries(ageingBuckets).filter(([, value]) => value && typeof value === "object" && !Array.isArray(value));
-    const total = entries.reduce((sum, [, value]) => sum + Math.abs(Number(value.exposure_vnd ? 0)), 0);
+    const total = entries.reduce((sum, [, value]) => sum + Math.abs(Number(value.exposure_vnd ?? 0)), 0);
     return entries.map(([bucket, value]) => {
       const amount = value.exposure_vnd == null ? null : Number(value.exposure_vnd);
       const unknown = String(bucket).toUpperCase() === "UNKNOWN";
