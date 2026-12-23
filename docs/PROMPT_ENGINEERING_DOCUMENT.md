@@ -148,12 +148,21 @@ A provider API key is not consent and is not authorization. Do not set the local
 
 The four orders below are documented scenario references, not hard-coded runtime rules:
 
-| Merchant / order | Backend status / root cause | Engine action | Evidence count (handover capture) | AI constraint |
-|---|---|---|---:|---|
-| MCH-018 / ORD-00047 | OVERDUE / COD_NOT_REMITTED | CLAIM | 4 | Explain verified COD remittance gap; never claim submission |
-| MCH-011 / ORD-00373 | DUPLICATE_CAPTURE / DUPLICATE_CAPTURE | REFUND | 11 | Explain customer-money discrepancy; never execute refund |
-| MCH-018 / ORD-02186 | IN_TRANSIT / IN_TRANSIT | NO_ACTION_WAIT | 4 | Wait state; no loss claim, proposal or approval |
-| MCH-011 / ORD-01255 | BOOK_MISMATCH / STALE_FEE_SCHEDULE | JOURNAL_CORRECTION | 10 | Explain accounting discrepancy; never post journal entry |
+**MCH-018 / ORD-00047**  
+Backend: `OVERDUE / COD_NOT_REMITTED` | Engine action: `CLAIM` | Handover evidence count: 4.  
+Constraint: explain the verified COD remittance gap; never claim submission.
+
+**MCH-011 / ORD-00373**  
+Backend: `DUPLICATE_CAPTURE / DUPLICATE_CAPTURE` | Engine action: `REFUND` | Handover evidence count: 11.  
+Constraint: explain the customer-money discrepancy; never execute a refund.
+
+**MCH-018 / ORD-02186**  
+Backend: `IN_TRANSIT / IN_TRANSIT` | Engine action: `NO_ACTION_WAIT` | Handover evidence count: 4.  
+Constraint: preserve the wait state; no loss claim, proposal or approval.
+
+**MCH-011 / ORD-01255**  
+Backend: `BOOK_MISMATCH / STALE_FEE_SCHEDULE` | Engine action: `JOURNAL_CORRECTION` | Handover evidence count: 10.  
+Constraint: explain the accounting discrepancy; never post a journal entry.
 
 The evidence counts are from the v2.1 handover captures and total 29. At runtime, the Investigator uses selected order/evidence returned by the Backend, not a lookup keyed by these example order IDs.
 
