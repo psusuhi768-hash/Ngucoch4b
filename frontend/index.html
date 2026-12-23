@@ -940,7 +940,7 @@
 
       // Strict Deterministic Sorting: Priority asc -> Days Overdue desc -> abs(amountVnd) desc
       const groupRank = (o) => ({G1:1,G2:2,G3:3,G4:4}[String(o.queueGroup || '').toUpperCase()] ||
-        ({P1:1,HIGH:1,P2:2,MEDIUM:2,P3:3,LOW:3,P4:4,NONE:4}[String(o.priority ? '').toUpperCase()] || 99));
+        ({P1:1,HIGH:1,P2:2,MEDIUM:2,P3:3,LOW:3,P4:4,NONE:4}[String(o.priority ? '').toUpperCase()] || 99);
       list.sort((a, b) => {
         const ga=groupRank(a), gb=groupRank(b);
         if (ga !== gb) return ga - gb;
