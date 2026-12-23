@@ -1,10 +1,12 @@
 # NICHE - Prompt Engineering Document
 
-**Release Candidate:** `f7d054dce0e739485c1f112dcb3fe527131061ab`  
-**Branch:** `integration/joint-e0172c8`  
-**Backend baseline:** `e0172c8`  
-**API contract:** v2.1  
-**Documentation handover:** `f4e20b7` (documentation-only; functional RC unchanged).  
+**Release Candidate:** `e4535fea1ac29c01971818490fc390d8ff480361` (CSS-only fix on functional baseline `f7d054d`).
+
+**Branch:** `integration/joint-e0172c8`
+**Backend baseline:** `e0172c8`
+**API contract:** v2.1
+**Previous documentation checkpoint:** `234c205` (documentation-only).
+
 **Document status:** implementation-aligned handover, refreshed 23 December 2026. Live LLM use remains disabled by default. Joint UAT / PO/BA acceptance is pending.
 
 ## 1. Purpose and responsibility boundary
@@ -150,32 +152,34 @@ A provider API key is not consent and is not authorization. Do not set the local
 
 The four orders below are documented scenario references, not hard-coded runtime rules:
 
-**MCH-018 / ORD-00047**  
-Backend: `OVERDUE / COD_NOT_REMITTED` | Engine action: `CLAIM` | Handover evidence count: 4.  
+**MCH-018 / ORD-00047**
+Backend: `OVERDUE / COD_NOT_REMITTED` | Engine action: `CLAIM` | Handover evidence count: 4.
 Constraint: explain the verified COD remittance gap; never claim submission.
 
-**MCH-011 / ORD-00373**  
-Backend: `DUPLICATE_CAPTURE / DUPLICATE_CAPTURE` | Engine action: `REFUND` | Handover evidence count: 11.  
+**MCH-011 / ORD-00373**
+Backend: `DUPLICATE_CAPTURE / DUPLICATE_CAPTURE` | Engine action: `REFUND` | Handover evidence count: 11.
 Constraint: explain the customer-money discrepancy; never execute a refund.
 
-**MCH-018 / ORD-02186**  
-Backend: `IN_TRANSIT / IN_TRANSIT` | Engine action: `NO_ACTION_WAIT` | Handover evidence count: 4.  
+**MCH-018 / ORD-02186**
+Backend: `IN_TRANSIT / IN_TRANSIT` | Engine action: `NO_ACTION_WAIT` | Handover evidence count: 4.
 Constraint: preserve the wait state; no loss claim, proposal or approval.
 
-**MCH-011 / ORD-01255**  
-Backend: `BOOK_MISMATCH / STALE_FEE_SCHEDULE` | Engine action: `JOURNAL_CORRECTION` | Handover evidence count: 10.  
+**MCH-011 / ORD-01255**
+Backend: `BOOK_MISMATCH / STALE_FEE_SCHEDULE` | Engine action: `JOURNAL_CORRECTION` | Handover evidence count: 10.
 Constraint: explain the accounting discrepancy; never post a journal entry.
 
 The evidence counts are from the v2.1 handover captures and total 29. At runtime, the Investigator uses selected order/evidence returned by the Backend, not a lookup keyed by these example order IDs.
 
 ## 10. Verification status and limitations
 
-- Prompt, schema, allowlist, provider boundary and Investigator behavior above were checked against Release Candidate source files at `f7d054d`.
-- Live LLM connectivity and generated-text product behavior are **not** claimed as accepted. The launcher disables the live provider path by default.
-- Dev1's reported 653/653 full regression result belongs to checkpoint `d675eab`, not a new full-suite run at `f7d054d`.
-- Dev1 reported Live API smoke and Browser E2E evidence as described in the root README; those reports are attributable to Dev1.
-- Dev2 reports 11/11 JS context runtime groups PASS, Windows SETUP/START/LOGIN/STOP PASS, successful Live API switching MCH-018 to MCH-011 without cross-tenant data, and ORD-00373 display check on functional RC `f7d054d`. These are reported local checks, not a fresh full regression or a complete Joint UAT.
-- Final Joint UAT, remaining governance/consent/export scenarios and PO/BA acceptance remain pending until the team records actual RC evidence.
+- Prompt, schema, allowlist, provider boundary and Investigator behavior were checked against source at `f7d054d`. The RC advances to `e4535fe` with a CSS-only long-detail scrolling fix; the AI and Backend implementation are unchanged.
+- Live LLM connectivity and generated-text behavior are not claimed as accepted. The launcher disables the live provider path by default.
+- Dev1's 653/653 full regression belongs to `d675eab`. Dev2 reports 48/48 Governance/Consent/RM/Exports tests at `f7d054d`; these are logic tests, not browser writes.
+- After the CSS fix Dev1 reported 11/11 JS context runtime groups, 12/12 targeted frontend tests, and both Live Browser E2E sessions PASS. Synthetic bridge scenarios are distinct from actual authenticated Live reads.
+- Dev1 manually observed deterministic explanations on ORD-00047 and ORD-01255, with 4 and 10 evidence records respectively. ORD-01255 passed the Live create/submit/L1/L2 path, with USR-005 blocked from repeating L2 and USR-006 providing independent L2; evidence export confirmed APPROVED, version 1, and amount 2,940 VND. No journal entry was executed.
+- Consent grant/read/withdraw and denied-after-withdrawal were demonstrated with a local RM session. This is merchant revenue-diagnostics consent, not external AI processing consent.
+- The four scenario reference counts remain handover evidence; ORD-00373 and ORD-02186 have not both been manually re-exercised by Dev1 in this final session.
+- Final Joint UAT sign-off, PO/BA/PM acceptance and the remaining evidence checks in the UAT status report are pending.
 
 ## 11. Source of truth
 
@@ -191,4 +195,4 @@ Implementation files:
 - `services/data_client.py`
 - `scripts/niche_launcher.py`
 
-This document describes those files at the stated Release Candidate commit. If code changes, regenerate the document from the implementation and rerun the relevant tests before calling it final.
+This document describes the unchanged Investigator implementation at the stated RC, based on review of the prior functional baseline and the verified CSS-only diff. If implementation changes, review the affected sections and rerun relevant tests.

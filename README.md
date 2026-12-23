@@ -1,11 +1,16 @@
 # NICHE - AI Merchant Revenue Assurance
 
-**Release Candidate:** `f7d054dce0e739485c1f112dcb3fe527131061ab`  
-**Branch:** `integration/joint-e0172c8`  
-**Backend baseline:** `e0172c8`  
-**API contract:** v2.1 (`docs/api_contract.md`; the health endpoint reports contract version `2.0`)  
-**Documentation handover:** `f4e20b723c3a9076ec13acfad18bcd85655dc469` (documentation-only; functional RC unchanged).  
-**Release state:** Release Candidate. Dev2 reported additional local Windows checks on 23 December 2026; final Joint UAT and PO/BA acceptance are not yet signed off.
+**Release Candidate:** `e4535fea1ac29c01971818490fc390d8ff480361` (CSS-only fix on functional baseline `f7d054d`).
+
+**Branch:** `integration/joint-e0172c8`
+
+**Backend baseline:** `e0172c8`
+
+**API contract:** v2.1 (`docs/api_contract.md`; the health endpoint reports contract version `2.0`)
+
+**Previous documentation checkpoint:** `234c2052289bbcd2e0427326eeb6b2168f325276` (documentation-only).
+
+**Release state:** Release Candidate. Technical UAT evidence recorded 23 December 2026; final Joint UAT sign-off and PO/BA/PM acceptance remain pending.
 
 NICHE is a merchant revenue-assurance prototype for reconciling order, payment, settlement, bank-statement and accounting evidence. Deterministic Backend/Rule Engine outputs remain authoritative. The UI supports investigation, human review, proposal governance and read-only diagnostics; NICHE does not itself transfer money, issue refunds, submit carrier claims or post journal entries.
 
@@ -138,20 +143,22 @@ The manual Streamlit command starts the UI only. For the combined local demo, pr
 
 ## 8. Test and acceptance evidence
 
-The following results are reported by Dev1 and Dev2; they are not all tests run at the Release Candidate SHA:
+Results below are attributable to Dev1/Dev2 local Windows runs, observed screenshots, supplied exports and reported logs. They are not one full regression at the latest RC.
 
-| Check | Reported result | Evidence boundary |
+| Check | Result | Evidence boundary |
 |---|---|---|
-| Full regression | 653/653 PASS at `d675eab` | Do not relabel this as a fresh full-suite run at `f7d054d` |
-| Backend Live API smoke | PASS | Dev1-reported local Windows verification |
-| Browser E2E | PASS for MCH-018 and MCH-011 before the final merchant-label change | Dev2 later reported live merchant switching; full scripted final E2E not established |
-| Live dashboard after merchant-label change | MCH-018 PASS (Dev1); MCH-018 and MCH-011 session switch without cross-tenant data (Dev2-reported) | Dev2 report at functional RC; full scripted E2E after label patch not claimed |
-| JS context runtime | 11/11 groups PASS | Dev1 and Dev2 reported on final label revision |
-| Windows launcher | START, LOGIN, STOP PASS (Dev1); SETUP, START, LOGIN, STOP PASS (Dev2) | Local Windows checks; clean installation on a Python-free machine is not established |
-| ORD-00373 | DUPLICATE_CAPTURE, VNPAY, signed exposure -922,807 VND, L1 + L2 | Dev2 reported display check; not proof of actual approvals |
-| Joint UAT | **PENDING** | Requires Dev1 + Dev2 + PO/BA acceptance and recorded evidence |
+| Full regression | 653/653 PASS at `d675eab` | Historical checkpoint only |
+| Backend Alpha / Live API smoke | PASS | Dev1/Dev2 reported before CSS-only fix |
+| Governance, lifecycle, consent, RM and exports pytest | 48/48 PASS at `f7d054d` | Dev2 log: 122.03s; TestClient/test database |
+| JS context runtime and targeted frontend pytest | 11/11 groups and 12/12 PASS with final CSS change | Dev1 local terminal evidence |
+| Browser E2E | Both MCH-018 and MCH-011 PASS with final CSS change | Authenticated read-only navigation; five synthetic bridge scenarios, not writes |
+| Windows launcher | SETUP, START, DEMO_LOGIN, STOP PASS | Dev2 local Windows report; Python-free fresh install not established |
+| Manual Live workflow | ORD-01255 created, submitted, approved L1 by USR-005; same actor blocked L2; approved L2 by USR-006 | Dev1 screenshots and exported approved proposal v1; no external execution |
+| Consent / RM | Denied before grant; grant; read VERIFIED_REVENUE; withdraw; HTTP 403 CONSENT_REQUIRED | Dev1 local Live screenshots, MCH-011 |
+| Exports | Evidence Pack JSON and Orders CSV downloaded and checked | 10 scoped evidence records; 59 unique scoped CSV orders; UTF-8 BOM |
+| Joint UAT | **TECHNICAL EVIDENCE RECORDED / NOT SIGNED OFF** | PO/BA/PM acceptance and remaining evidence checks pending |
 
-Joint UAT remains pending. Record all four demo orders, evidence scope/counts, proposal versioning and independent L2 approval, consent grant/withdraw and RM separation, tenant/context reset, export behavior, audit refresh, browser JavaScript errors and PO/BA screen acceptance. Use `docs/FINAL_JOINT_UAT_STATUS_2026-12-23.md` as the RC status checklist; the older `scripts/ALPHA_UAT_RUNBOOK.md` is a scenario reference only. A unit-test pass or browser smoke is not a Joint UAT sign-off.
+The final code change adds 17 CSS lines in `frontend/index.html` to make long detail views scrollable. No Backend, API contract or database schema changes. Dev1 manually verified restored access to Governance Actions and reran frontend tests and both Browser E2E sessions. Prior test counts retain their original checkpoint. See `docs/FINAL_JOINT_UAT_STATUS_2026-12-23.md` for individual scenarios, limitations and open acceptance items. Historical scenario runbook `scripts/ALPHA_UAT_RUNBOOK.md` is a reference only.
 
 ## 9. Safety and known limitations
 
@@ -161,7 +168,7 @@ Joint UAT remains pending. Record all four demo orders, evidence scope/counts, p
 - Manual execution records an externally completed activity; NICHE does not initiate the transfer, refund, claim or journal posting.
 - External AI is disabled by default. The current Investigator deliberately returns deterministic Backend-fact explanation templates; validated model prose is not used as the final explanation.
 - Local demo sessions are synthetic and are not production identity or security infrastructure.
-- Final Joint UAT and PO/BA acceptance remain outstanding at this RC checkpoint.
+- Final Joint UAT sign-off, PO/BA/PM acceptance and additional evidence checks remain outstanding; see the status record.
 
 ## 10. Repository map
 
@@ -182,7 +189,8 @@ Joint UAT remains pending. Record all four demo orders, evidence scope/counts, p
 ## 11. Release references
 
 - Branch: `integration/joint-e0172c8`
-- Release Candidate: `f7d054dce0e739485c1f112dcb3fe527131061ab`
+- Release Candidate: `e4535fea1ac29c01971818490fc390d8ff480361`
+- Prior functional baseline: `f7d054dce0e739485c1f112dcb3fe527131061ab`
 - Backend baseline: `e0172c8`
 - API specification: `docs/api_contract.md`
 - Prompt Engineering Document: `docs/PROMPT_ENGINEERING_DOCUMENT.md`
