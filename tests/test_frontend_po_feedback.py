@@ -57,3 +57,37 @@ def test_expired_granted_consent_is_not_rendered_as_effective_access():
     assert "m.consent.status === 'GRANTED' && Number.isFinite(consentExpiryMs) && consentExpiryMs > Date.now()" in html
     assert 'consentExpired?"EXPIRED"' in html
     assert 'x.status==="GRANTED" && Number.isFinite(Date.parse(x.expiry || "")) && Date.parse(x.expiry)>now' in html
+
+
+def test_live_context_reset_clears_tenant_and_draft_state_fail_closed():
+    html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert "function clearTenantContext(message)" in html
+    assert "state.merchants = {};" in html
+    assert "state.selectedOrderId = null;" in html
+    assert "state.hasUnsavedDraft = false;" in html
+    assert "closeModal();" in html
+    assert "Live API snapshot is missing or invalid." in html
+
+
+def test_live_snapshot_requires_matching_bridge_merchant_even_without_context_change():
+    html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert "config.ui_payload.merchant_id !== config.merchant_id" in html
+    assert "payload.mode !== \"api\"" in html
+    assert "payload.dashboard.summary" in html
+
+
+def test_live_order_evidence_and_verified_panel_reject_explicit_cross_tenant_rows():
+    html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert "o.merchant_id===mid" in html
+    assert "e.merchant_id===mid" in html
+    assert "e.order_id===selected.order_id" in html
+    assert "e.merchant_id===payload.merchant_id" in html
+
+
+def test_browser_e2e_uses_exact_token_label_and_context_recovery_scenarios():
+    script = (ROOT / "scripts" / "browser_e2e.py").read_text(encoding="utf-8")
+    assert "get_by_label('Backend Bearer token', exact=True)" in script
+    assert "context reset + tenant isolation" in script
+    assert "missing/null snapshot at unchanged context version" in script
+    assert "mismatched merchant snapshot rejected" in script
+    assert "valid snapshot recovery" in script

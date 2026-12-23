@@ -12,6 +12,85 @@ import argparse, os, sys
 from playwright.sync_api import sync_playwright
 
 
+
+def _send_bridge_config(page, config):
+    page.locator('iframe[title="app.niche_po_frontend"]').evaluate("""(iframe, config) => {
+      if (!iframe.contentWindow) throw new Error('NICHE PO iframe window is unavailable.');
+      iframe.contentWindow.postMessage({
+        isStreamlitMessage: true,
+        type: 'streamlit:render',
+        args: { bridge_config: config }
+      }, '*');
+    }""", config)
+
+
+def _snapshot(merchant_id, total_orders, order_id):
+    return {
+        'mode': 'api',
+        'merchant_id': merchant_id,
+        'merchant_name': 'E2E scoped merchant',
+        'dashboard': {
+            'summary': {
+                'as_of_date': '2026-12-23',
+                'total_orders': total_orders,
+                'matched_orders': 0,
+                'match_rate_pct': 0,
+                'expected_revenue_vnd': 0,
+                'actual_received_vnd': 0,
+                'open_exposure_vnd': 0,
+            },
+            'orders': ([{'merchant_id': merchant_id, 'order_id': order_id, 'status': 'NEEDS_REVIEW'}] if order_id else []),
+            'exceptions': [], 'watchlist': [], 'proposals': [], 'channels': [],
+            'channel_recommendations': [], 'consents': [], 'audit': [], 'cash_alerts': [],
+        },
+        'evidence': [],
+    }
+
+
+def run_context_reset_scenarios(page, frame):
+    # Establish tenant A, switch context to tenant B, then exercise null/mismatched
+    # snapshots at the same context version and finally recover with a valid snapshot.
+    cfg = {'mode': 'api', 'role': 'ACCOUNTANT', 'context_version': 710,
+           'merchant_id': 'MCH-018', 'ui_payload': _snapshot('MCH-018', 17, 'E2E-OLD-018')}
+    _send_bridge_config(page, cfg)
+    frame.locator('#niche-verified-backend-panel').get_by_text('17', exact=True).wait_for(timeout=10000)
+
+    cfg = {'mode': 'api', 'role': 'ACCOUNTANT', 'context_version': 711,
+           'merchant_id': 'MCH-011', 'ui_payload': _snapshot('MCH-011', 3, 'E2E-NEW-011')}
+    _send_bridge_config(page, cfg)
+    frame.locator('#niche-verified-backend-panel').get_by_text('3', exact=True).wait_for(timeout=10000)
+    if frame.get_by_text('E2E-OLD-018', exact=True).count():
+        raise RuntimeError('Tenant isolation failed: previous merchant order remains visible.')
+    print('PASS browser scenario: context reset + tenant isolation')
+
+    # Same context version: null snapshot must still clear the prior tenant state.
+    cfg = {'mode': 'api', 'role': 'ACCOUNTANT', 'context_version': 711,
+           'merchant_id': 'MCH-011', 'ui_payload': None}
+    _send_bridge_config(page, cfg)
+    frame.get_by_text('Live API snapshot is missing, null, or mismatched.', exact=False).wait_for(timeout=10000)
+    if frame.get_by_text('E2E-NEW-011', exact=True).count() or frame.get_by_text('3', exact=True).count():
+        raise RuntimeError('Fail-closed failed: stale tenant data remained after null snapshot.')
+    print('PASS browser scenario: missing/null snapshot at unchanged context version')
+
+    # A payload for another merchant must be rejected even if bridge merchant_id differs.
+    cfg = {'mode': 'api', 'role': 'ACCOUNTANT', 'context_version': 711,
+           'merchant_id': 'MCH-018', 'ui_payload': _snapshot('MCH-011', 99, 'E2E-MISMATCH')}
+    _send_bridge_config(page, cfg)
+    frame.get_by_text('Live API snapshot is missing, null, or mismatched.', exact=False).wait_for(timeout=10000)
+    if frame.get_by_text('E2E-MISMATCH', exact=True).count() or frame.get_by_text('99', exact=True).count():
+        raise RuntimeError('Fail-closed failed: mismatched merchant snapshot was rendered.')
+    print('PASS browser scenario: mismatched merchant snapshot rejected')
+
+    # Valid recovery without changing context_version must render the new verified snapshot.
+    cfg = {'mode': 'api', 'role': 'ACCOUNTANT', 'context_version': 711,
+           'merchant_id': 'MCH-018', 'ui_payload': _snapshot('MCH-018', 5, 'E2E-RECOVER-018')}
+    _send_bridge_config(page, cfg)
+    frame.locator('#niche-verified-backend-panel').get_by_text('5', exact=True).wait_for(timeout=10000)
+    if frame.get_by_text('E2E-RECOVER-018', exact=True).count() == 0:
+        # The queue may render the order only in its view; verified panel should still identify merchant.
+        frame.get_by_text('MCH-018', exact=True).wait_for(timeout=5000)
+    print('PASS browser scenario: valid snapshot recovery')
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--url',default='http://127.0.0.1:8501')
@@ -29,7 +108,7 @@ def main():
         page.get_by_text('NICHE · Integration',exact=True).wait_for(timeout=30000)
         if token:
             page.get_by_text('Live API',exact=True).click()
-            page.get_by_label('Backend Bearer token').fill(token)
+            page.get_by_label('Backend Bearer token', exact=True).fill(token)
             page.get_by_role('button',name='Connect / refresh session').click()
             page.get_by_text('Live session authenticated',exact=True).wait_for(timeout=30000)
             print('PASS: Live API session authenticated in Streamlit (token not printed).')
@@ -63,6 +142,9 @@ def main():
             # A Live integration must render the real merchant context, not silently fall back to fixtures.
             if page.get_by_text('Live session authenticated',exact=True).count()!=1:
                 raise RuntimeError('Live session indicator missing after connect.')
+            run_context_reset_scenarios(page, frame)
+            if errors:
+                raise RuntimeError('Browser JavaScript errors after all scenarios: '+' | '.join(errors))
         browser.close()
 
 if __name__=='__main__':
