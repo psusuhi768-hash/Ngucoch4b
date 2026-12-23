@@ -881,7 +881,7 @@
     // 5. SCREEN 2: ACTION QUEUE
     // =========================================================================
     function renderPriorityBadge(priority) {
-      const priorityRank = ({P1:1,HIGH:1,P2:2,MEDIUM:2,P3:3,LOW:3,P4:4,NONE:4})[String(priority ?? '').toUpperCase()] || (Number.isInteger(priority) ? priority : 4);
+      const priorityRank = ({P1:1,HIGH:1,P2:2,MEDIUM:2,P3:3,LOW:3,P4:4,NONE:4})[String(priority ? '').toUpperCase()] || (Number.isInteger(priority) ? priority : 4);
       const p = PRIORITY_META[priorityRank] || PRIORITY_META[4];
       const label = priority == null ? 'Not assigned' : (typeof priority === 'string' && !/^P[1-4]$/i.test(priority) && !['HIGH','MEDIUM','LOW','NONE'].includes(priority.toUpperCase()) ? priority : p.label);
       return `
@@ -940,14 +940,14 @@
 
       // Strict Deterministic Sorting: Priority asc -> Days Overdue desc -> abs(amountVnd) desc
       const groupRank = (o) => ({G1:1,G2:2,G3:3,G4:4}[String(o.queueGroup || '').toUpperCase()] ||
-        ({P1:1,HIGH:1,P2:2,MEDIUM:2,P3:3,LOW:3,P4:4,NONE:4}[String(o.priority ?? '').toUpperCase()] || 99));
+        ({P1:1,HIGH:1,P2:2,MEDIUM:2,P3:3,LOW:3,P4:4,NONE:4}[String(o.priority ? '').toUpperCase()] || 99));
       list.sort((a, b) => {
         const ga=groupRank(a), gb=groupRank(b);
         if (ga !== gb) return ga - gb;
         const da=Number.isFinite(Number(a.daysOverdue))?Number(a.daysOverdue):-1;
         const db=Number.isFinite(Number(b.daysOverdue))?Number(b.daysOverdue):-1;
         if (db !== da) return db - da;
-        return Math.abs(Number(b.openExposureVnd ?? b.amountVnd ?? 0)) - Math.abs(Number(a.openExposureVnd ?? a.amountVnd ?? 0));
+        return Math.abs(Number(b.openExposureVnd ? b.amountVnd ? 0)) - Math.abs(Number(a.openExposureVnd ? a.amountVnd ? 0));
       });
 
       const subTabs = [
@@ -1295,7 +1295,7 @@
                   <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">${order.aiSummary.explanation}</p>
                   ${order.investigationFallback && !order.isSystemNoAction ? '<div class="mt-2 inline-flex rounded-md bg-slate-100 text-slate-700 px-2 py-1 text-[11px] font-semibold">Backend deterministic explanation · FALLBACK · Model disabled</div><p class="text-[11px] text-slate-500 mt-1">Đây là giải thích tất định do Backend tạo; không phải kết quả từ mô hình AI.</p>' : ''}
                   ${confidenceKey === 'MEDIUM' && (order.confidenceMissingSources || []).length ? `<p class="text-[11px] text-amber-700 mt-1">Nguồn phụ còn thiếu: ${order.confidenceMissingSources.join(', ')}</p>` : ''}
-                  ${order.displayStatus === 'PENDING_SECOND_APPROVER' ? `<div class="mt-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 text-xs font-semibold">PENDING_SECOND_APPROVER · Chưa có Checker L2 đủ điều kiện (${order.eligibleL2CheckerCount ?? 0}). Proposal vẫn ở trạng thái PENDING_L2; chưa thể duyệt L2.</div>` : (order.backendStatus === 'PENDING_L2' && order.l2CheckerAvailable === true ? `<div class="mt-2 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 px-3 py-2 text-xs">Đã có Checker L2 đủ điều kiện. Quyền duyệt của tài khoản hiện tại được Backend xác định.</div>` : '')}
+                  ${order.displayStatus === 'PENDING_SECOND_APPROVER' ? `<div class="mt-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2 text-xs font-semibold">PENDING_SECOND_APPROVER · Chưa có Checker L2 đủ điều kiện (${order.eligibleL2CheckerCount ? 0}). Proposal vẫn ở trạng thái PENDING_L2; chưa thể duyệt L2.</div>` : (order.backendStatus === 'PENDING_L2' && order.l2CheckerAvailable === true ? `<div class="mt-2 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 px-3 py-2 text-xs">Đã có Checker L2 đủ điều kiện. Quyền duyệt của tài khoản hiện tại được Backend xác định.</div>` : '')}
                 </div>
 
                 <!-- Draft Preview -->
@@ -1443,10 +1443,10 @@
                           ${ch.isTopChoice ? `<span class="text-[10px] font-bold uppercase bg-emerald-700 text-white px-2 py-0.5 rounded-full">Top Choice</span>` : ''}
                         </div>
                       </td>
-                      <td class="px-5 py-3.5 text-right tabular-nums">${ch.feeRate ?? 'N/A'}</td>
-                      <td class="px-5 py-3.5 text-center font-medium">${ch.speed ?? 'N/A'}</td>
-                      <td class="px-5 py-3.5 text-right tabular-nums">${ch.exceptionRate ?? 'N/A'}</td>
-                      <td class="px-5 py-3.5 text-right tabular-nums">${ch.autoRecon ?? 'N/A'}</td>
+                      <td class="px-5 py-3.5 text-right tabular-nums">${ch.feeRate ? 'N/A'}</td>
+                      <td class="px-5 py-3.5 text-center font-medium">${ch.speed ? 'N/A'}</td>
+                      <td class="px-5 py-3.5 text-right tabular-nums">${ch.exceptionRate ? 'N/A'}</td>
+                      <td class="px-5 py-3.5 text-right tabular-nums">${ch.autoRecon ? 'N/A'}</td>
                       <td class="px-5 py-3.5 text-right font-bold tabular-nums text-slate-500">${ch.score == null ? 'Not ranked' : ch.score + ' / 100'}</td>
                     </tr>
                   `).join('')}
@@ -1996,7 +1996,8 @@
     // Initial Render
     renderApp();
   </script>
-\n<script id="niche-streamlit-bridge">
+
+<script id="niche-streamlit-bridge">
 (function () {
   "use strict";
   const BRIDGE_VERSION = "1.0";
@@ -2132,14 +2133,14 @@
   function mapAgeingBuckets(ageingBuckets) {
     if (!ageingBuckets || typeof ageingBuckets !== "object" || Array.isArray(ageingBuckets)) return [];
     const entries = Object.entries(ageingBuckets).filter(([, value]) => value && typeof value === "object" && !Array.isArray(value));
-    const total = entries.reduce((sum, [, value]) => sum + Math.abs(Number(value.exposure_vnd ?? 0)), 0);
+    const total = entries.reduce((sum, [, value]) => sum + Math.abs(Number(value.exposure_vnd ? 0)), 0);
     return entries.map(([bucket, value]) => {
       const amount = value.exposure_vnd == null ? null : Number(value.exposure_vnd);
       const unknown = String(bucket).toUpperCase() === "UNKNOWN";
       return {
         bucket: unknown ? "Unknown Ageing" : String(bucket),
         bucketKey: String(bucket).toUpperCase(),
-        orders: value.order_count ?? null,
+        orders: value.order_count ? null,
         amount,
         pct: total > 0 && amount != null ? Math.round(Math.abs(amount) / total * 1000) / 10 : 0,
         isUnknown: unknown,
@@ -2199,26 +2200,27 @@
       m.name=safeText(payload.merchant_name || mid);
       m.segment=safeText(summary.segment || "Merchant");
       m.kpis={
-        expectedRevenue:summary.expected_revenue_vnd ?? null,
-        actualRevenue:summary.actual_received_vnd ?? null,
-        matchRate:summary.match_rate_pct ?? null,
-        matchedOrders:summary.matched_orders ?? null,
-        matchRateDenominator:summary.match_rate_denominator ?? null,
-        totalOrders:summary.total_orders ?? null,
-        openExposure:summary.open_exposure_vnd ?? null,
-        effectiveFeeRate:summary.effective_fee_pct ?? null,
-        avgSettlementDays:summary.median_settlement_business_days ?? null
+        expectedRevenue:summary.expected_revenue_vnd ? null,
+        actualRevenue:summary.actual_received_vnd ? null,
+        matchRate:summary.match_rate_pct ? null,
+        matchedOrders:summary.matched_orders ? null,
+        matchRateDenominator:summary.match_rate_denominator ? null,
+        totalOrders:summary.total_orders ? null,
+        openExposure:summary.open_exposure_vnd ? null,
+        effectiveFeeRate:summary.effective_fee_pct ? null,
+        avgSettlementDays:summary.median_settlement_business_days ? null
       };
-      m.cashAlert=(Array.isArray(d.cash_alerts)&&d.cash_alerts.length)?{
-        code:safeText(d.cash_alerts[0].alert_type || d.cash_alerts[0].code || "OPERATIONAL_ALERT"),
+      const scopedCashAlerts=(Array.isArray(d.cash_alerts)?d.cash_alerts:[]).filter(a=>a && (!a.merchant_id || a.merchant_id===mid));
+      m.cashAlert=scopedCashAlerts.length?{
+        code:safeText(scopedCashAlerts[0].alert_type || scopedCashAlerts[0].code || "OPERATIONAL_ALERT"),
         businessDate:safeText(scopedCashAlerts[0].business_date || scopedCashAlerts[0].as_of_date),
-        varianceVnd:scopedCashAlerts[0].difference_vnd ?? scopedCashAlerts[0].variance_vnd ?? null,
+        varianceVnd:scopedCashAlerts[0].difference_vnd ? scopedCashAlerts[0].variance_vnd ? null,
         message:safeText(scopedCashAlerts[0].message || "Internal operational review only; no third-party claim.")
       }:null;
       const channelRows=(Array.isArray(d.channels)?d.channels:[]).filter(c=>c && (!c.merchant_id || c.merchant_id===mid));
-      const channelTotal=channelRows.reduce((sum,c)=>sum+Math.abs(Number(c.open_exposure_vnd ?? c.net_exposure_vnd ?? 0)),0);
-      m.channelExposure=channelRows.map(c=>({name:safeText(c.channel || "N/A"),amount:c.open_exposure_vnd ?? c.net_exposure_vnd ?? null,
-        pct:channelTotal>0?Math.round(Math.abs(Number(c.open_exposure_vnd ?? c.net_exposure_vnd ?? 0))/channelTotal*100):0,
+      const channelTotal=channelRows.reduce((sum,c)=>sum+Math.abs(Number(c.open_exposure_vnd ? c.net_exposure_vnd ? 0)),0);
+      m.channelExposure=channelRows.map(c=>({name:safeText(c.channel || "N/A"),amount:c.open_exposure_vnd ? c.net_exposure_vnd ? null,
+        pct:channelTotal>0?Math.round(Math.abs(Number(c.open_exposure_vnd ? c.net_exposure_vnd ? 0))/channelTotal*100):0,
         color:'bg-emerald-600'}));
       m.ageing=mapAgeingBuckets(summary.ageing_buckets);
       m.nonSalesCredits=[];
@@ -2237,7 +2239,7 @@
       m.auditLog=(Array.isArray(d.audit)?d.audit:[]).filter(a=>a && (!a.merchant_id || a.merchant_id===mid)).map(a=>({
         ts:safeText(a.created_at || "N/A"),actor:safeText(a.actor_id || "N/A"),
         action:safeText(a.event_type || "N/A"),target:safeText(a.entity_type && a.entity_id ? `${a.entity_type}:${a.entity_id}` : (a.proposal_id || mid)),
-        version:safeText(a.proposal_version ?? "N/A"),sources:safeText(Array.isArray(a.linked_source_ids)?a.linked_source_ids.join(", "):"N/A"),
+        version:safeText(a.proposal_version ? "N/A"),sources:safeText(Array.isArray(a.linked_source_ids)?a.linked_source_ids.join(", "):"N/A"),
         reason:safeText(a.reason || a.description || "N/A")
       }));
       m.orders=queueRows.map(o=>{
@@ -2256,19 +2258,19 @@
         const evidenceRows=ev.map(e=>{
           const values=e.source_values && typeof e.source_values==='object'?e.source_values:{};
           const facts=e.facts && typeof e.facts==='object'?e.facts:{};
-          const amount=values.amount_vnd ?? values.net_vnd ?? values.fee_vnd ?? values.customer_payable_vnd ?? facts.amount_vnd ?? facts.net_vnd ?? facts.fee_vnd ?? facts.customer_payable_vnd ?? null;
+          const amount=values.amount_vnd ? values.net_vnd ? values.fee_vnd ? values.customer_payable_vnd ? facts.amount_vnd ? facts.net_vnd ? facts.fee_vnd ? facts.customer_payable_vnd ? null;
           return {table:safeText(e.source_table),recordId:safeText(e.record_id),status:e.source_found===true?"SOURCE_VERIFIED":"NOT_VERIFIED",date:safeText(values.updated_at || values.posted_at || values.booking_date),amount:amount===null?"N/A":formatVND(amount)};
         });
         return {
-          orderId:safeText(o.order_id), id:safeText(o.order_id), priority:o.priority ?? "Not assigned", queueGroup:o.queue_group ?? null,
+          orderId:safeText(o.order_id), id:safeText(o.order_id), priority:o.priority ? "Not assigned", queueGroup:o.queue_group ? null,
           secondaryTags:root==="N/A"?[]:[root], channel:safeText(o.provider || o.channel || "N/A"),
-          amountVnd:o.action_amount_vnd ?? null, openExposureVnd:o.open_exposure_vnd ?? null,
-          daysOverdue:o.overdue_days ?? null, approvalLevels:o.approval_levels ?? null,
+          amountVnd:o.action_amount_vnd ? null, openExposureVnd:o.open_exposure_vnd ? null,
+          daysOverdue:o.overdue_days ? null, approvalLevels:o.approval_levels ? null,
           impactsBooks:o.impacts_books===true, isSystemNoAction:action==="NO_ACTION_WAIT",
           isCashInternal:action==="INTERNAL_CASH_REVIEW" || status==="OPERATIONAL_ALERT",
           isLowConfidence:String(o.confidence_level||"").toUpperCase()==="LOW" || o.insufficient_data===true,
           confidence:safeText(o.confidence_level || "UNKNOWN"), actionType:action, actionLabel:action,
-          state:proposalStatus, backendStatus, orderStatus, proposalId:p.proposal_id || null, proposalCount:orderProposals.length, proposalVersion:p.proposal_version ?? null,
+          state:proposalStatus, backendStatus, orderStatus, proposalId:p.proposal_id || null, proposalCount:orderProposals.length, proposalVersion:p.proposal_version ? null,
           displayStatus,
           l2CheckerAvailable:typeof p.l2_checker_available==='boolean'?p.l2_checker_available:null,
           eligibleL2CheckerCount:Number.isInteger(p.eligible_l2_checker_count)?p.eligible_l2_checker_count:null,
@@ -2286,8 +2288,8 @@
               ? payload.investigation.evidence_refs.map(ref=>ev.find(e=>e.evidence_ref===ref)).filter(Boolean)
               : ev).map(e=>({id:e.evidence_ref,source:e.source_table,date:(e.source_values && (e.source_values.updated_at || e.source_values.posted_at || e.source_values.booking_date)) || "Nguồn Backend",amount:"Đã xác minh"})),
             draftTitle:"Draft status",draftBody:"No external action has been executed. Any proposal must be created and approved through the backend governance workflow."},
-          evidenceRows, rootCauseCode:o.root_cause_code ?? null,
-          expectedNetVnd:o.expected_net_vnd ?? null, differenceVnd:o.difference_vnd ?? null,
+          evidenceRows, rootCauseCode:o.root_cause_code ? null,
+          expectedNetVnd:o.expected_net_vnd ? null, differenceVnd:o.difference_vnd ? null,
           confidenceMissingSources:Array.isArray(o.missing_or_ambiguous_evidence)?o.missing_or_ambiguous_evidence:[],
           evidenceRefs:(payload.investigation && payload.investigation.order_id===o.order_id && (!payload.investigation.merchant_id || payload.investigation.merchant_id===mid) && Array.isArray(payload.investigation.evidence_refs)) ? payload.investigation.evidence_refs : ev.map(e=>e.evidence_ref).filter(Boolean),
           investigationFallback:!!(payload.investigation && payload.investigation.order_id===o.order_id && (!payload.investigation.merchant_id || payload.investigation.merchant_id===mid) && payload.investigation.validation_status === "FALLBACK" && payload.investigation.model_version === "NONE")
@@ -2308,7 +2310,7 @@
             (c.payment_method_basis?" · Method basis: "+c.payment_method_basis:"")+
             (c.fee_metric_basis?" · Fee basis: "+c.fee_metric_basis:"")),
           missingInputs:Array.isArray(c.missing_inputs)?c.missing_inputs:[],eligibleForRanking:c.eligible_for_ranking===true,
-          eligibleForRecommendation:c.eligible_for_recommendation===true,rank:c.rank??null,recommendation:c.recommendation||"KEEP"};
+          eligibleForRecommendation:c.eligible_for_recommendation===true,rank:c.rank?null,recommendation:c.recommendation||"KEEP"};
       });
       state.merchants[mid]=m;
       state.activeMerchantId=mid;
@@ -2377,10 +2379,10 @@
       addText("Unresolved count basis", s.unresolved_count_basis);
       const orders = (Array.isArray(d.orders) ? d.orders : []).filter(o => o && (!o.merchant_id || o.merchant_id === payload.merchant_id));
       addText("Read API orders loaded", orders.length);
-      orders.slice(0, 12).forEach(o => addText(o.order_id, [o.status, o.root_cause_code || "Unknown", "Action: " + (o.action_amount_vnd ?? "N/A") + " VND", "Exposure: " + (o.open_exposure_vnd ?? "N/A") + " VND"].join(" · ")));
+      orders.slice(0, 12).forEach(o => addText(o.order_id, [o.status, o.root_cause_code || "Unknown", "Action: " + (o.action_amount_vnd ? "N/A") + " VND", "Exposure: " + (o.open_exposure_vnd ? "N/A") + " VND"].join(" · ")));
       const channels = Array.isArray(d.channels) ? d.channels : [];
       addText("Channel records loaded", channels.length);
-      channels.forEach(c => addText("Channel " + (c.channel || "Unknown"), "Orders: " + (c.total_orders ?? "N/A") + " · Match rate: " + (c.match_rate_pct == null ? "N/A" : c.match_rate_pct + "%") + " · Fee: " + (c.effective_fee_pct == null ? "N/A" : c.effective_fee_pct + "%")));
+      channels.forEach(c => addText("Channel " + (c.channel || "Unknown"), "Orders: " + (c.total_orders ? "N/A") + " · Match rate: " + (c.match_rate_pct == null ? "N/A" : c.match_rate_pct + "%") + " · Fee: " + (c.effective_fee_pct == null ? "N/A" : c.effective_fee_pct + "%")));
       const recommendations=Array.isArray(d.channel_recommendations)?d.channel_recommendations:[];
       recommendations.filter(c=>c && (!c.merchant_id || c.merchant_id===payload.merchant_id)).forEach(c=>addText("Channel recommendation · "+(c.channel||"Unknown"),
         "Eligibility: "+(c.eligible_for_ranking?"Rank eligible":"Not rankable")+" · Score: "+(c.score==null?"N/A":c.score)+" · Recommendation: "+(c.recommendation||"N/A")+" · Missing: "+(Array.isArray(c.missing_inputs)?c.missing_inputs.join(", "):"N/A")));
@@ -2435,6 +2437,7 @@
       if (config.mode === "mock") {
         state.liveMode=false;
         state.merchants=createInitialMerchants();
+        if (config.merchant_id && state.merchants[config.merchant_id]) state.activeMerchantId = config.merchant_id;
         if (typeof renderApp==="function") renderApp();
       }
       if (config.ui_payload) {
