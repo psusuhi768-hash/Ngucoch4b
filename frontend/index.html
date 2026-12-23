@@ -2140,7 +2140,7 @@
       return {
         bucket: unknown ? "Unknown Ageing" : String(bucket),
         bucketKey: String(bucket).toUpperCase(),
-        orders: value.order_count ? null,
+        orders: value.order_count ?? null,
         amount,
         pct: total > 0 && amount != null ? Math.round(Math.abs(amount) / total * 1000) / 10 : 0,
         isUnknown: unknown,
