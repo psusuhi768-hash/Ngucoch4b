@@ -1,0 +1,85 @@
+{
+  "method": "GET",
+  "path": "/api/v1/merchants/MCH-018/summary",
+  "status_code": 200,
+  "request_body": null,
+  "response": {
+    "merchant_id": "MCH-018",
+    "as_of_date": "2026-12-02",
+    "total_orders": 59,
+    "matched_orders": 36,
+    "match_rate_denominator": 43,
+    "exception_count": 7,
+    "unresolved_count": 7,
+    "manual_review_count": 10,
+    "in_transit_count": 6,
+    "cash_excluded_order_count": 0,
+    "expected_known_order_count": 57,
+    "actual_known_order_count": 42,
+    "in_transit_known_order_count": 6,
+    "exposure_known_order_count": 49,
+    "exposure_unknown_order_count": 10,
+    "customer_money_known_order_count": 49,
+    "cash_alert_count": 0,
+    "settlement_speed_sample_count": 39,
+    "match_rate_pct": 83.72,
+    "effective_fee_pct": 1.3021,
+    "median_settlement_business_days": 1,
+    "expected_revenue_vnd": 13444399,
+    "actual_received_vnd": 8993640,
+    "in_transit_vnd": 1511869,
+    "positive_exposure_vnd": 1590890,
+    "negative_exposure_vnd": 0,
+    "net_exposure_vnd": 1590890,
+    "open_exposure_vnd": 1590890,
+    "customer_money_due_vnd": 0,
+    "total_deductions_vnd": 178360,
+    "gross_successful_collection_vnd": 13698000,
+    "actual_payment_fee_vnd": 178360,
+    "refund_vnd": 0,
+    "chargeback_vnd": 0,
+    "period_adjustment_vnd": 0,
+    "non_sales_credits_vnd": 80235000,
+    "owner_topup_vnd": 80000000,
+    "personal_transfer_vnd": null,
+    "bank_interest_vnd": 235000,
+    "bank_fee_signed_vnd": -88000,
+    "unidentified_credit_vnd": 0,
+    "cash_shortage_vnd": 0,
+    "root_cause_counts": {
+      "COD_NOT_REMITTED": 2,
+      "FEE_NOT_ACCRUED": 1,
+      "NONE": 36,
+      "PARTIAL_PAYMENT": 1,
+      "SETTLEMENT_LATE": 1,
+      "SHIPPING_OMITTED": 2
+    },
+    "ageing_buckets": {
+      "NOT_OVERDUE": {
+        "order_count": 0,
+        "exposure_vnd": 0
+      },
+      "1-7": {
+        "order_count": 0,
+        "exposure_vnd": 0
+      },
+      "8-30": {
+        "order_count": 0,
+        "exposure_vnd": 0
+      },
+      "31+": {
+        "order_count": 5,
+        "exposure_vnd": 1567890
+      },
+      "UNKNOWN": {
+        "order_count": 1,
+        "exposure_vnd": 23000
+      }
+    },
+    "amount_basis": "KNOWN_SUBTOTALS_NOT_IMPUTED_TOTALS",
+    "unresolved_count_basis": "SOURCE_SNAPSHOT_NOT_PROPOSAL_STATUS",
+    "gross_collection_payment_count": 57,
+    "fee_evidence_payment_count": 48,
+    "fee_metric_basis": "CONFIRMED_SETTLEMENT_SUBTOTAL_OVER_KNOWN_GROSS"
+  }
+}

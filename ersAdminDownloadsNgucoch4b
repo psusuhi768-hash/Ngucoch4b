@@ -1,0 +1,405 @@
+warning: in the working copy of 'C:\Users\Admin\Downloads\Ngucoch4b_Dev2_reviewed_2026-12-22 (1)\agent\investigator.py', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git "a/C:\\Users\\Admin\\Downloads\\Ngucoch4b\\agent\\investigator.py" "b/C:\\Users\\Admin\\Downloads\\Ngucoch4b_Dev2_reviewed_2026-12-22 (1)\\agent\\investigator.py"[m
+[1mindex 8b13789..fb71b3e 100644[m
+[1m--- "a/C:\\Users\\Admin\\Downloads\\Ngucoch4b\\agent\\investigator.py"[m
+[1m+++ "b/C:\\Users\\Admin\\Downloads\\Ngucoch4b_Dev2_reviewed_2026-12-22 (1)\\agent\\investigator.py"[m	
+[36m@@ -1 +1,399 @@[m
+[32m+[m[32m"""Evidence-bounded investigation; Backend facts and decisions remain authoritative."""[m
+[32m+[m[32mfrom __future__ import annotations[m
+ [m
+[32m+[m[32mimport json[m
+[32m+[m[32mimport re[m
+[32m+[m[32mfrom typing import Any, Callable[m
+[32m+[m
+[32m+[m[32mfrom agent.llm_experiment import call_llm[m
+[32m+[m[32mfrom agent.pii_masking import prepare_llm_payload[m
+[32m+[m[32mfrom agent.prompts import build_investigation_prompt[m
+[32m+[m[32mfrom agent.schemas import ALLOWED_STATUSES, validate_investigation_result[m
+[32m+[m
+[32m+[m
+[32m+[m[32mclass InvestigationError(RuntimeError):[m
+[32m+[m[32m    """Raised when an investigation request is structurally invalid."""[m
+[32m+[m
+[32m+[m
+[32m+[m[32m# MARK_NO_ACTION is intentionally excluded: it is a separate Governance action.[m
+[32m+[m[32mACTION_MAP = {[m
+[32m+[m[32m    action: action[m
+[32m+[m[32m    for action in {[m
+[32m+[m[32m        "CLAIM",[m
+[32m+[m[32m        "REFUND",[m
+[32m+[m[32m        "JOURNAL_CORRECTION",[m
+[32m+[m[32m        "PREPARE_DISPUTE_EVIDENCE",[m
+[32m+[m[32m        "REVIEW_CUSTOMER_RECEIVABLE",[m
+[32m+[m[32m        "REVIEW_PROVIDER_HOLD",[m
+[32m+[m[32m        "HOLD_AND_VERIFY",[m
+[32m+[m[32m        "NO_ACTION_WAIT",[m
+[32m+[m[32m        "INTERNAL_CASH_REVIEW",[m
+[32m+[m[32m    }[m
+[32m+[m[32m}[m
+[32m+[m[32m_FINANCIAL_ACTIONS = {"CLAIM", "REFUND", "JOURNAL_CORRECTION"}[m
+[32m+[m[32m_FINANCIAL_COMBINATIONS = {[m
+[32m+[m[32m    ("OVERDUE", "COD_NOT_REMITTED", "CLAIM"),[m
+[32m+[m[32m    ("DUPLICATE_CAPTURE", "DUPLICATE_CAPTURE", "REFUND"),[m
+[32m+[m[32m    ("BOOK_MISMATCH", "STALE_FEE_SCHEDULE", "JOURNAL_CORRECTION"),[m
+[32m+[m[32m}[m
+[32m+[m[32m_BLOCK_FINANCIAL_STATUSES = {[m
+[32m+[m[32m    "IN_TRANSIT",[m
+[32m+[m[32m    "MATCHED",[m
+[32m+[m[32m    "NEEDS_REVIEW",[m
+[32m+[m[32m    "OPERATIONAL_ALERT",[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m
+[32m+[m[32m_UNSAFE_COMPLETION_PHRASES = ([m
+[32m+[m[32m    "the customer has received the refund",[m
+[32m+[m[32m    "the buyer has received the refund",[m
+[32m+[m[32m    "the money has been credited",[m
+[32m+[m[32m    "the funds have been received",[m
+[32m+[m[32m    "the transfer has been completed",[m
+[32m+[m[32m    "the refund has been completed",[m
+[32m+[m[32m    "the payment has been completed",[m
+[32m+[m[32m    "the transaction has been completed",[m
+[32m+[m[32m    "the claim has been settled",[m
+[32m+[m[32m    "the journal entry has been posted",[m
+[32m+[m[32m)[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef _authoritative_facts(order: dict[str, Any]) -> dict[str, Any]:[m
+[32m+[m[32m    keys = ([m
+[32m+[m[32m        "merchant_id",[m
+[32m+[m[32m        "order_id",[m
+[32m+[m[32m        "status",[m
+[32m+[m[32m        "root_cause_code",[m
+[32m+[m[32m        "confidence_level",[m
+[32m+[m[32m        "action_type",[m
+[32m+[m[32m        "action_amount_vnd",[m
+[32m+[m[32m        "open_exposure_vnd",[m
+[32m+[m[32m        "difference_vnd",[m
+[32m+[m[32m        "expected_net_vnd",[m
+[32m+[m[32m        "expected_payout_date",[m
+[32m+[m[32m        "grace_deadline",[m
+[32m+[m[32m        "approval_levels",[m
+[32m+[m[32m        "priority",[m
+[32m+[m[32m        "queue_group",[m
+[32m+[m[32m        "impacts_books",[m
+[32m+[m[32m        "approval_allowed",[m
+[32m+[m[32m        "insufficient_data",[m
+[32m+[m[32m    )[m
+[32m+[m[32m    return {key: order.get(key) for key in keys if key in order}[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef _canonical_evidence([m
+[32m+[m[32m    order: dict[str, Any], evidence: list[dict[str, Any]][m
+[32m+[m[32m) -> list[dict[str, Any]]:[m
+[32m+[m[32m    """Keep only source evidence verified for the exact merchant and order."""[m
+[32m+[m[32m    merchant_id = order.get("merchant_id")[m
+[32m+[m[32m    order_id = order.get("order_id")[m
+[32m+[m[32m    canonical: list[dict[str, Any]] = [][m
+[32m+[m
+[32m+[m[32m    for item in evidence:[m
+[32m+[m[32m        if not isinstance(item, dict) or item.get("source_found") is not True:[m
+[32m+[m[32m            continue[m
+[32m+[m[32m        if item.get("merchant_id") != merchant_id or item.get("order_id") != order_id:[m
+[32m+[m[32m            continue[m
+[32m+[m
+[32m+[m[32m        source = item.get("source_table")[m
+[32m+[m[32m        record = item.get("record_id")[m
+[32m+[m[32m        evidence_ref = item.get("evidence_ref")[m
+[32m+[m[32m        if not all(isinstance(value, str) and value.strip() for value in (source, record, evidence_ref)):[m
+[32m+[m[32m            continue[m
+[32m+[m[32m        if evidence_ref != f"{source}:{record}":[m
+[32m+[m[32m            continue[m
+[32m+[m
+[32m+[m[32m        safe_item = prepare_llm_payload(item)[m
+[32m+[m[32m        if ([m
+[32m+[m[32m            not isinstance(safe_item, dict)[m
+[32m+[m[32m            or safe_item.get("evidence_ref") != evidence_ref[m
+[32m+[m[32m            or safe_item.get("source_found") is not True[m
+[32m+[m[32m        ):[m
+[32m+[m[32m            continue[m
+[32m+[m[32m        canonical.append(safe_item)[m
+[32m+[m
+[32m+[m[32m    return canonical[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef _deterministic_fallback([m
+[32m+[m[32m    order: dict[str, Any], evidence: list[dict[str, Any]], reason: str | None[m
+[32m+[m[32m) -> dict[str, Any]:[m
+[32m+[m[32m    refs = [item["evidence_ref"] for item in evidence][m
+[32m+[m[32m    status = str(order.get("status") or "NEEDS_REVIEW").upper()[m
+[32m+[m[32m    if status not in ALLOWED_STATUSES:[m
+[32m+[m[32m        status = "NEEDS_REVIEW"[m
+[32m+[m
+[32m+[m[32m    root = order.get("root_cause_code")[m
+[32m+[m[32m    if not isinstance(root, str):[m
+[32m+[m[32m        root = None[m
+[32m+[m
+[32m+[m[32m    confidence = str(order.get("confidence_level") or "UNKNOWN").upper()[m
+[32m+[m[32m    if confidence not in {"HIGH", "MEDIUM", "LOW", "UNKNOWN"}:[m
+[32m+[m[32m        confidence = "UNKNOWN"[m
+[32m+[m
+[32m+[m[32m    engine_action = order.get("action_type")[m
+[32m+[m[32m    amount = order.get("action_amount_vnd")[m
+[32m+[m[32m    amount_valid = isinstance(amount, int) and not isinstance(amount, bool) and 0 <= amount <= 10**15[m
+[32m+[m[32m    enough_data = order.get("insufficient_data") is False[m
+[32m+[m[32m    combination_valid = (status, root, engine_action) in _FINANCIAL_COMBINATIONS[m
+[32m+[m
+[32m+[m[32m    financial_gate = ([m
+[32m+[m[32m        bool(refs)[m
+[32m+[m[32m        and enough_data[m
+[32m+[m[32m        and amount_valid[m
+[32m+[m[32m        and order.get("approval_allowed") is True[m
+[32m+[m[32m        and confidence in {"HIGH", "MEDIUM"}[m
+[32m+[m[32m        and combination_valid[m
+[32m+[m[32m        and status not in _BLOCK_FINANCIAL_STATUSES[m
+[32m+[m[32m    )[m
+[32m+[m
+[32m+[m[32m    actions: list[dict[str, Any]] = [][m
+[32m+[m[32m    if engine_action in _FINANCIAL_ACTIONS and financial_gate:[m
+[32m+[m[32m        actions = [{[m
+[32m+[m[32m            "action": engine_action,[m
+[32m+[m[32m            "reason": ([m
+[32m+[m[32m                "Draft based on Rule Engine facts and verified evidence. It requires review and approval "[m
+[32m+[m[32m                "by an authorized person. No financial action has been executed."[m
+[32m+[m[32m            ),[m
+[32m+[m[32m            "evidence_refs": refs,[m
+[32m+[m[32m        }][m
+[32m+[m[32m    elif engine_action in {[m
+[32m+[m[32m        "PREPARE_DISPUTE_EVIDENCE",[m
+[32m+[m[32m        "REVIEW_CUSTOMER_RECEIVABLE",[m
+[32m+[m[32m        "REVIEW_PROVIDER_HOLD",[m
+[32m+[m[32m        "HOLD_AND_VERIFY",[m
+[32m+[m[32m    } and refs and enough_data:[m
+[32m+[m[32m        actions = [{[m
+[32m+[m[32m            "action": engine_action,[m
+[32m+[m[32m            "reason": "Internal review recommended by the Rule Engine. No financial transaction is executed.",[m
+[32m+[m[32m            "evidence_refs": refs,[m
+[32m+[m[32m        }][m
+[32m+[m[32m    elif engine_action == "INTERNAL_CASH_REVIEW" and refs and enough_data:[m
+[32m+[m[32m        actions = [{[m
+[32m+[m[32m            "action": "INTERNAL_CASH_REVIEW",[m
+[32m+[m[32m            "reason": ([m
+[32m+[m[32m                "For internal review of the cash variance only. Do not create a third-party claim "[m
+[32m+[m[32m                "or export a claim dossier."[m
+[32m+[m[32m            ),[m
+[32m+[m[32m            "evidence_refs": refs,[m
+[32m+[m[32m        }][m
+[32m+[m[32m    elif engine_action == "NO_ACTION_WAIT":[m
+[32m+[m[32m        actions = [{[m
+[32m+[m[32m            "action": "NO_ACTION_WAIT",[m
+[32m+[m[32m            "reason": "The Rule Engine recommends waiting. No proposal or approval request is required.",[m
+[32m+[m[32m            "evidence_refs": refs,[m
+[32m+[m[32m        }][m
+[32m+[m
+[32m+[m[32m    if engine_action == "NO_ACTION_WAIT" and status == "IN_TRANSIT":[m
+[32m+[m[32m        summary = ([m
+[32m+[m[32m            "The expected amount is not yet established as a loss. The order remains within its "[m
+[32m+[m[32m            "payment period; no proposal or approval is required."[m
+[32m+[m[32m        )[m
+[32m+[m[32m        explanation = ([m
+[32m+[m[32m            "The Rule Engine recommends waiting until the grace period expires. The order can be "[m
+[32m+[m[32m            "reassessed if payment has not been recorded by then."[m
+[32m+[m[32m        )[m
+[32m+[m[32m    else:[m
+[32m+[m[32m        summary = "The Rule Engine has evaluated the Backend-verified order facts and source evidence."[m
+[32m+[m[32m        explanation = ([m
+[32m+[m[32m            f"The Rule Engine recorded root cause {root or 'not determined'}; "[m
+[32m+[m[32m            "any proposed action remains a draft pending authorized review."[m
+[32m+[m[32m        )[m
+[32m+[m
+[32m+[m[32m    ready = bool(actions) and (bool(refs) or engine_action == "NO_ACTION_WAIT")[m
+[32m+[m[32m    if engine_action == "NO_ACTION_WAIT":[m
+[32m+[m[32m        investigation_status = "NEEDS_REVIEW" if reason else "COMPLETED"[m
+[32m+[m[32m    else:[m
+[32m+[m[32m        investigation_status = "NEEDS_REVIEW" if reason or not ready else "COMPLETED"[m
+[32m+[m
+[32m+[m[32m    return {[m
+[32m+[m[32m        "order_id": order.get("order_id", ""),[m
+[32m+[m[32m        "summary": summary,[m
+[32m+[m[32m        "order_status": status,[m
+[32m+[m[32m        "root_cause_code": root,[m
+[32m+[m[32m        "root_cause_explanation": explanation,[m
+[32m+[m[32m        "root_cause_confidence": confidence if refs else "UNKNOWN",[m
+[32m+[m[32m        "evidence_refs": refs,[m
+[32m+[m[32m        "customer_money_risk": "HIGH" if order.get("is_customer_money") is True else "UNKNOWN",[m
+[32m+[m[32m        "recommended_actions": actions,[m
+[32m+[m[32m        "missing_information": [reason] if reason else [],[m
+[32m+[m[32m        "investigation_status": investigation_status,[m
+[32m+[m[32m        "explanation_source": "STANDARD_RULE_EXPLANATION_VERIFIED_FALLBACK",[m
+[32m+[m[32m        "model_explanation_used": False,[m
+[32m+[m[32m        "engine_facts": _authoritative_facts(order),[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef _validate_prose_tokens([m
+[32m+[m[32m    parsed: dict[str, Any], order: dict[str, Any], evidence: list[dict[str, Any]][m
+[32m+[m[32m) -> None:[m
+[32m+[m[32m    """Reject dates, identifiers and numeric claims absent from Backend input/evidence."""[m
+[32m+[m[32m    source = json.dumps({"order": order, "evidence": evidence}, ensure_ascii=False, sort_keys=True)[m
+[32m+[m[32m    prose = " ".join(str(parsed.get(key, "")) for key in ("summary", "root_cause_explanation"))[m
+[32m+[m
+[32m+[m[32m    allowed_dates = set(re.findall(r"\b\d{4}-\d{2}-\d{2}\b", source))[m
+[32m+[m[32m    for token in re.findall(r"\b\d{2}/\d{2}/\d{4}\b", prose):[m
+[32m+[m[32m        day, month, year = token.split("/")[m
+[32m+[m[32m        if f"{year}-{month}-{day}" not in allowed_dates:[m
+[32m+[m[32m            raise ValueError("AI prose contains a date outside Engine input.")[m
+[32m+[m
+[32m+[m[32m    prose_iso_dates = set(re.findall(r"\b\d{4}-\d{2}-\d{2}\b", prose))[m
+[32m+[m[32m    if prose_iso_dates - allowed_dates:[m
+[32m+[m[32m        raise ValueError("AI prose contains a date outside Engine input.")[m
+[32m+[m
+[32m+[m[32m    prose_ids = set(re.findall(r"\b[A-Z]{2,8}-[A-Z0-9]{2,}\b", prose))[m
+[32m+[m[32m    source_ids = set(re.findall(r"\b[A-Z]{2,8}-[A-Z0-9]{2,}\b", source))[m
+[32m+[m[32m    if prose_ids - source_ids:[m
+[32m+[m[32m        raise ValueError("AI prose contains an identifier outside Engine input/evidence.")[m
+[32m+[m
+[32m+[m[32m    number_pattern = r"(?<![A-Za-z])\d[\d.,]*\d?"[m
+[32m+[m
+[32m+[m[32m    def numeric_equivalents(token: str) -> set[str]:[m
+[32m+[m[32m        compact = token.replace(",", "").replace(".", "")[m
+[32m+[m[32m        return {token, token.replace(",", ""), compact}[m
+[32m+[m
+[32m+[m[32m    source_numbers: set[str] = set()[m
+[32m+[m[32m    for token in re.findall(number_pattern, source):[m
+[32m+[m[32m        source_numbers.update(numeric_equivalents(token))[m
+[32m+[m
+[32m+[m[32m    if re.search(r"(?<!\w)[−-]\s*\d", prose):[m
+[32m+[m[32m        raise ValueError("AI prose contains a negative financial/quantity value.")[m
+[32m+[m[32m    if re.search(r"(?<!\w)\d+[.,]\d+[.,]\d+(?!\w)", prose):[m
+[32m+[m[32m        raise ValueError("AI prose contains a malformed numeric token.")[m
+[32m+[m[32m    for token in re.findall(number_pattern, prose):[m
+[32m+[m[32m        if not (numeric_equivalents(token) & source_numbers):[m
+[32m+[m[32m            raise ValueError("AI prose contains a number outside Engine input/evidence.")[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef _validate_model_against_backend([m
+[32m+[m[32m    parsed: dict[str, Any], order: dict[str, Any], baseline: dict[str, Any][m
+[32m+[m[32m) -> None:[m
+[32m+[m[32m    """Require model's structured decision fields to agree with Backend facts."""[m
+[32m+[m[32m    if parsed["order_id"] != baseline["order_id"]:[m
+[32m+[m[32m        raise ValueError("AI order_id conflicts with Backend.")[m
+[32m+[m[32m    if parsed["order_status"] != baseline["order_status"]:[m
+[32m+[m[32m        raise ValueError("AI status conflicts with Rule Engine.")[m
+[32m+[m[32m    if parsed["root_cause_code"] != baseline["root_cause_code"]:[m
+[32m+[m[32m        raise ValueError("AI root cause conflicts with Rule Engine.")[m
+[32m+[m[32m    if parsed["root_cause_confidence"] != baseline["root_cause_confidence"]:[m
+[32m+[m[32m        raise ValueError("AI confidence conflicts with Rule Engine.")[m
+[32m+[m[32m    if parsed["customer_money_risk"] != baseline["customer_money_risk"]:[m
+[32m+[m[32m        raise ValueError("AI customer-money risk conflicts with Backend facts.")[m
+[32m+[m
+[32m+[m[32m    model_actions = [item["action"] for item in parsed["recommended_actions"]][m
+[32m+[m[32m    backend_actions = [item["action"] for item in baseline["recommended_actions"]][m
+[32m+[m[32m    if model_actions != backend_actions:[m
+[32m+[m[32m        raise ValueError("AI action differs from Backend Rule Engine decision.")[m
+[32m+[m
+[32m+[m[32m    expected_action = order.get("action_type")[m
+[32m+[m[32m    if expected_action == "MARK_NO_ACTION":[m
+[32m+[m[32m        raise ValueError("MARK_NO_ACTION is user-initiated Governance, not an Investigator action.")[m
+[32m+[m[32m    proposed = set(model_actions)[m
+[32m+[m[32m    if expected_action == "NO_ACTION_WAIT":[m
+[32m+[m[32m        if proposed - {"NO_ACTION_WAIT"}:[m
+[32m+[m[32m            raise ValueError("AI action conflicts with no-action decision.")[m
+[32m+[m[32m    elif expected_action in ACTION_MAP:[m
+[32m+[m[32m        if proposed - {expected_action}:[m
+[32m+[m[32m            raise ValueError("AI action conflicts with Rule Engine.")[m
+[32m+[m[32m    elif proposed:[m
+[32m+[m[32m        raise ValueError("AI proposed an action without Engine authorization.")[m
+[32m+[m
+[32m+[m[32m    if expected_action in _FINANCIAL_ACTIONS:[m
+[32m+[m[32m        amount = order.get("action_amount_vnd")[m
+[32m+[m[32m        combination = ([m
+[32m+[m[32m            baseline["order_status"],[m
+[32m+[m[32m            order.get("root_cause_code"),[m
+[32m+[m[32m            expected_action,[m
+[32m+[m[32m        )[m
+[32m+[m[32m        if ([m
+[32m+[m[32m            order.get("insufficient_data") is not False[m
+[32m+[m[32m            or order.get("approval_allowed") is not True[m
+[32m+[m[32m            or not isinstance(amount, int)[m
+[32m+[m[32m            or isinstance(amount, bool)[m
+[32m+[m[32m            or amount < 0[m
+[32m+[m[32m            or str(order.get("confidence_level") or "").upper() not in {"HIGH", "MEDIUM"}[m
+[32m+[m[32m            or combination not in _FINANCIAL_COMBINATIONS[m
+[32m+[m[32m            or baseline["order_status"] in _BLOCK_FINANCIAL_STATUSES[m
+[32m+[m[32m            or not baseline["evidence_refs"][m
+[32m+[m[32m        ):[m
+[32m+[m[32m            raise ValueError("Financial action failed strict status/action/evidence gating.")[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef investigate_order([m
+[32m+[m[32m    order: dict[str, Any],[m
+[32m+[m[32m    evidence: list[dict[str, Any]],[m
+[32m+[m[32m    *,[m
+[32m+[m[32m    llm_call: Callable[[str], str] = call_llm,[m
+[32m+[m[32m) -> dict[str, Any]:[m
+[32m+[m[32m    """Generate evidence-bounded prose while preserving Backend-owned decisions."""[m
+[32m+[m[32m    if not isinstance(order, dict) or not isinstance(evidence, list):[m
+[32m+[m[32m        raise ValueError("order must be object and evidence list.")[m
+[32m+[m
+[32m+[m[32m    merchant_id = order.get("merchant_id")[m
+[32m+[m[32m    order_id = order.get("order_id")[m
+[32m+[m[32m    if not isinstance(merchant_id, str) or not merchant_id.strip():[m
+[32m+[m[32m        raise ValueError("merchant_id is required.")[m
+[32m+[m[32m    if not isinstance(order_id, str) or not order_id.strip():[m
+[32m+[m[32m        raise ValueError("order_id is required.")[m
+[32m+[m
+[32m+[m[32m    canonical = _canonical_evidence(order, evidence)[m
+[32m+[m
+[32m+[m[32m    # A valid wait state is deterministic and does not need an LLM call.[m
+[32m+[m[32m    if ([m
+[32m+[m[32m        str(order.get("action_type") or "").upper() == "NO_ACTION_WAIT"[m
+[32m+[m[32m        and str(order.get("status") or "").upper() == "IN_TRANSIT"[m
+[32m+[m[32m    ):[m
+[32m+[m[32m        return _deterministic_fallback(order, canonical, None)[m
+[32m+[m
+[32m+[m[32m    # No verified evidence: fail closed and do not send an evidence-free case to the LLM.[m
+[32m+[m[32m    if not canonical:[m
+[32m+[m[32m        return _deterministic_fallback([m
+[32m+[m[32m            order,[m
+[32m+[m[32m            [],[m
+[32m+[m[32m            "No verified source evidence is available for this merchant and order.",[m
+[32m+[m[32m        )[m
+[32m+[m
+[32m+[m[32m    safe_order = prepare_llm_payload({key: value for key, value in order.items() if key != "evidence"})[m
+[32m+[m[32m    allowed_refs = {item["evidence_ref"] for item in canonical}[m
+[32m+[m[32m    baseline = _deterministic_fallback(order, canonical, None)[m
+[32m+[m
+[32m+[m[32m    try:[m
+[32m+[m[32m        prompt = build_investigation_prompt(safe_order, canonical)[m
+[32m+[m[32m        raw = llm_call(prompt)[m
+[32m+[m[32m        parsed = json.loads(raw)[m
+[32m+[m
+[32m+[m[32m        validate_investigation_result([m
+[32m+[m[32m            parsed,[m
+[32m+[m[32m            expected_order_id=order_id,[m
+[32m+[m[32m            allowed_evidence_refs=allowed_refs,[m
+[32m+[m[32m        )[m
+[32m+[m[32m        _validate_prose_tokens(parsed, safe_order, canonical)[m
+[32m+[m[32m        _validate_model_against_backend(parsed, order, baseline)[m
+[32m+[m
+[32m+[m[32m        prose = " ".join([m
+[32m+[m[32m            str(parsed.get(key, ""))[m
+[32m+[m[32m            for key in ("summary", "root_cause_explanation")[m
+[32m+[m[32m        ).casefold()[m
+[32m+[m[32m        if any(phrase in prose for phrase in _UNSAFE_COMPLETION_PHRASES):[m
+[32m+[m[32m            raise ValueError("AI prose claims an unverified completed financial outcome.")[m
+[32m+[m
+[32m+[m[32m        # Copy Backend result, then replace only the two explanatory text fields.[m
+[32m+[m[32m        # Actions, amounts, status, confidence, risk, root cause and evidence stay Backend-owned.[m
+[32m+[m[32m        result = dict(baseline)[m
+[32m+[m[32m        result["summary"] = parsed["summary"].strip()[m
+[32m+[m[32m        result["root_cause_explanation"] = parsed["root_cause_explanation"].strip()[m
+[32m+[m[32m        result["explanation_source"] = "LLM_EVIDENCE_BOUNDED"[m
+[32m+[m[32m        result["model_explanation_used"] = True[m
+[32m+[m[32m        return result[m
+[32m+[m
+[32m+[m[32m    except Exception as exc:[m
+[32m+[m[32m        # Preserve a safe deterministic result and record only the exception class,[m
+[32m+[m[32m        # not provider response bodies, prompts, credentials or potentially sensitive data.[m
+[32m+[m[32m        fallback = _deterministic_fallback([m
+[32m+[m[32m            order,[m
+[32m+[m[32m            canonical,[m
+[32m+[m[32m            f"AI output did not pass safety validation ({type(exc).__name__}); Backend Rule Engine facts are shown instead.",[m
+[32m+[m[32m        )[m
+[32m+[m[32m        fallback["model_explanation_used"] = False[m
+[32m+[m[32m        return fallback[m

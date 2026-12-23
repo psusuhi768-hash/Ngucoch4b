@@ -1,0 +1,13 @@
+{
+  "method": "GET",
+  "path": "/api/v1/merchants",
+  "status_code": 200,
+  "request_body": null,
+  "response": [
+    {
+      "merchant_id": "MCH-018",
+      "merchant_name": "Organic Góc Bếp",
+      "role": "ACCOUNTANT"
+    }
+  ]
+}

@@ -1,0 +1,503 @@
+[
+  {
+    "merchant_id": "MCH-018",
+    "order_id": "ORD-00047",
+    "items": [
+      {
+        "source_table": "sales_orders",
+        "record_id": "ORD-00047",
+        "evidence_ref": "sales_orders:ORD-00047",
+        "facts": {
+          "customer_payable_vnd": 436000
+        },
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "order_time": "2026-09-02T11:05:28+07:00",
+          "customer_payable_vnd": 436000
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "payments",
+        "record_id": "PAY-000045",
+        "evidence_ref": "payments:PAY-000045",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "initiated_at": "2026-09-02T11:05:28+07:00",
+          "completed_at": null,
+          "amount_vnd": 436000,
+          "fee_vnd": 17540,
+          "net_vnd": 418460
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "merchant_provider_contracts",
+        "record_id": "CTR-0211",
+        "evidence_ref": "merchant_provider_contracts:CTR-0211",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "effective_from": "2026-01-01T00:00:00",
+          "effective_to": null,
+          "percent_bps": 150,
+          "fixed_fee_vnd": 11000,
+          "sla_business_days": 7,
+          "cutoff_hour": 17
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "cod_shipments",
+        "record_id": "SHP-000003",
+        "evidence_ref": "cod_shipments:SHP-000003",
+        "facts": {
+          "pending_net_vnd": 418460
+        },
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "delivered_at": "2026-09-03T15:05:28+07:00",
+          "remitted_at": null,
+          "cod_amount_vnd": 436000,
+          "carrier_fee_vnd": 17540
+        },
+        "source_lines": []
+      }
+    ]
+  },
+  {
+    "merchant_id": "MCH-011",
+    "order_id": "ORD-00373",
+    "items": [
+      {
+        "source_table": "sales_orders",
+        "record_id": "ORD-00373",
+        "evidence_ref": "sales_orders:ORD-00373",
+        "facts": {
+          "customer_payable_vnd": 931000
+        },
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "order_time": "2026-09-14T11:11:56+07:00",
+          "customer_payable_vnd": 931000
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "payments",
+        "record_id": "PAY-000368",
+        "evidence_ref": "payments:PAY-000368",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "initiated_at": "2026-09-14T11:11:56+07:00",
+          "completed_at": "2026-09-14T11:12:56+07:00",
+          "amount_vnd": 931000,
+          "fee_vnd": 8193,
+          "net_vnd": 922807
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "payments",
+        "record_id": "PAY-000369",
+        "evidence_ref": "payments:PAY-000369",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "initiated_at": "2026-09-14T11:14:56+07:00",
+          "completed_at": "2026-09-14T11:15:56+07:00",
+          "amount_vnd": 931000,
+          "fee_vnd": 8193,
+          "net_vnd": 922807
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "settlement_lines",
+        "record_id": "STL-00203-001",
+        "evidence_ref": "settlement_lines:STL-00203-001",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "amount_vnd": 931000
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "settlement_lines",
+        "record_id": "STL-00203-002",
+        "evidence_ref": "settlement_lines:STL-00203-002",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "amount_vnd": -8193
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "settlement_lines",
+        "record_id": "STL-00203-003",
+        "evidence_ref": "settlement_lines:STL-00203-003",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "amount_vnd": 931000
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "settlement_lines",
+        "record_id": "STL-00203-004",
+        "evidence_ref": "settlement_lines:STL-00203-004",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "amount_vnd": -8193
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "settlements",
+        "record_id": "STL-00203",
+        "evidence_ref": "settlements:STL-00203",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "settlement_date": "2026-09-15T00:00:00",
+          "paid_out_at": "2026-09-15T17:30:00+07:00",
+          "net_vnd": 1845614
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "bank_statement",
+        "record_id": "BNK-000512",
+        "evidence_ref": "bank_statement:BNK-000512",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "booking_date": "2026-09-15T00:00:00",
+          "value_date": "2026-09-15T00:00:00",
+          "amount_vnd": 1845614
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "merchant_provider_contracts",
+        "record_id": "CTR-0121",
+        "evidence_ref": "merchant_provider_contracts:CTR-0121",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "effective_from": "2026-01-01T00:00:00",
+          "effective_to": null,
+          "percent_bps": 88,
+          "fixed_fee_vnd": 0,
+          "sla_business_days": 1,
+          "cutoff_hour": 17
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "ar_subledger",
+        "record_id": "ORD-00373",
+        "evidence_ref": "ar_subledger:ORD-00373",
+        "facts": {
+          "bank_booked_vnd": 922807
+        },
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "updated_at": "2026-09-14T11:41:56+07:00",
+          "open_ar_vnd": 0,
+          "bank_booked_vnd": 922807,
+          "cash_booked_vnd": 0,
+          "fee_booked_vnd": 8193
+        },
+        "source_lines": []
+      }
+    ]
+  },
+  {
+    "merchant_id": "MCH-011",
+    "order_id": "ORD-01255",
+    "items": [
+      {
+        "source_table": "sales_orders",
+        "record_id": "ORD-01255",
+        "evidence_ref": "sales_orders:ORD-01255",
+        "facts": {
+          "customer_payable_vnd": 735000
+        },
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "order_time": "2026-10-16T15:31:52+07:00",
+          "customer_payable_vnd": 735000
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "payments",
+        "record_id": "PAY-001254",
+        "evidence_ref": "payments:PAY-001254",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "initiated_at": "2026-10-16T15:31:52+07:00",
+          "completed_at": "2026-10-16T15:32:52+07:00",
+          "amount_vnd": 735000,
+          "fee_vnd": 11025,
+          "net_vnd": 723975
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "settlement_lines",
+        "record_id": "STL-00934-001",
+        "evidence_ref": "settlement_lines:STL-00934-001",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "amount_vnd": 735000
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "settlement_lines",
+        "record_id": "STL-00934-002",
+        "evidence_ref": "settlement_lines:STL-00934-002",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "amount_vnd": -11025
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "settlements",
+        "record_id": "STL-00934",
+        "evidence_ref": "settlements:STL-00934",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "settlement_date": "2026-10-19T00:00:00",
+          "paid_out_at": "2026-10-19T17:30:00+07:00",
+          "net_vnd": 723975
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "bank_statement",
+        "record_id": "BNK-000530",
+        "evidence_ref": "bank_statement:BNK-000530",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "booking_date": "2026-10-19T00:00:00",
+          "value_date": "2026-10-19T00:00:00",
+          "amount_vnd": 723975
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "merchant_provider_contracts",
+        "record_id": "CTR-0119",
+        "evidence_ref": "merchant_provider_contracts:CTR-0119",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "effective_from": "2026-10-15T00:00:00",
+          "effective_to": null,
+          "percent_bps": 150,
+          "fixed_fee_vnd": 0,
+          "sla_business_days": 1,
+          "cutoff_hour": 17
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "merchant_provider_contracts",
+        "record_id": "CTR-0118",
+        "evidence_ref": "merchant_provider_contracts:CTR-0118",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "effective_from": "2026-01-01T00:00:00",
+          "effective_to": "2026-10-14T00:00:00",
+          "percent_bps": 110,
+          "fixed_fee_vnd": 0,
+          "sla_business_days": 1,
+          "cutoff_hour": 17
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "ar_subledger",
+        "record_id": "ORD-01255",
+        "evidence_ref": "ar_subledger:ORD-01255",
+        "facts": {
+          "fee_booked_vnd": 8085,
+          "open_ar_vnd": 2940
+        },
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "updated_at": "2026-10-16T16:01:52+07:00",
+          "open_ar_vnd": 2940,
+          "bank_booked_vnd": 723975,
+          "cash_booked_vnd": 0,
+          "fee_booked_vnd": 8085
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "gl_journal",
+        "record_id": "JNL-01255",
+        "evidence_ref": "gl_journal:JNL-01255",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 7,
+        "source_values": null,
+        "source_lines": [
+          {
+            "posted_at": "2026-10-16T16:01:52+07:00",
+            "line_no": 1,
+            "debit_vnd": 735000,
+            "credit_vnd": 0
+          },
+          {
+            "posted_at": "2026-10-16T16:01:52+07:00",
+            "line_no": 2,
+            "debit_vnd": 0,
+            "credit_vnd": 66818
+          },
+          {
+            "posted_at": "2026-10-16T16:01:52+07:00",
+            "line_no": 3,
+            "debit_vnd": 0,
+            "credit_vnd": 668182
+          },
+          {
+            "posted_at": "2026-10-16T16:01:52+07:00",
+            "line_no": 4,
+            "debit_vnd": 8085,
+            "credit_vnd": 0
+          },
+          {
+            "posted_at": "2026-10-16T16:01:52+07:00",
+            "line_no": 5,
+            "debit_vnd": 0,
+            "credit_vnd": 8085
+          },
+          {
+            "posted_at": "2026-10-16T16:01:52+07:00",
+            "line_no": 6,
+            "debit_vnd": 723975,
+            "credit_vnd": 0
+          },
+          {
+            "posted_at": "2026-10-16T16:01:52+07:00",
+            "line_no": 7,
+            "debit_vnd": 0,
+            "credit_vnd": 723975
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "merchant_id": "MCH-018",
+    "order_id": "ORD-02186",
+    "items": [
+      {
+        "source_table": "sales_orders",
+        "record_id": "ORD-02186",
+        "evidence_ref": "sales_orders:ORD-02186",
+        "facts": {
+          "customer_payable_vnd": 134000
+        },
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "order_time": "2026-11-21T18:58:13+07:00",
+          "customer_payable_vnd": 134000
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "payments",
+        "record_id": "PAY-002183",
+        "evidence_ref": "payments:PAY-002183",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "initiated_at": "2026-11-21T18:58:13+07:00",
+          "completed_at": null,
+          "amount_vnd": 134000,
+          "fee_vnd": 13010,
+          "net_vnd": 120990
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "merchant_provider_contracts",
+        "record_id": "CTR-0210",
+        "evidence_ref": "merchant_provider_contracts:CTR-0210",
+        "facts": {},
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "effective_from": "2026-01-01T00:00:00",
+          "effective_to": null,
+          "percent_bps": 150,
+          "fixed_fee_vnd": 11000,
+          "sla_business_days": 7,
+          "cutoff_hour": 17
+        },
+        "source_lines": []
+      },
+      {
+        "source_table": "cod_shipments",
+        "record_id": "SHP-000136",
+        "evidence_ref": "cod_shipments:SHP-000136",
+        "facts": {
+          "pending_net_vnd": 120990
+        },
+        "source_found": true,
+        "source_record_count": 1,
+        "source_values": {
+          "delivered_at": "2026-11-22T20:58:13+07:00",
+          "remitted_at": null,
+          "cod_amount_vnd": 134000,
+          "carrier_fee_vnd": 13010
+        },
+        "source_lines": []
+      }
+    ]
+  }
+]
